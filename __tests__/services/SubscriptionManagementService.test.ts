@@ -25,59 +25,83 @@ describeDb('SubscriptionManagementService', () => {
         await prisma.$disconnect();
     });
 
+    // Langganan kini melekat pada owner (User + SubscriptionPackage),
+    // bukan lagi pada Outlet.
+    async function createPackage(name = 'PRO') {
+        return prisma.subscriptionPackage.create({
+            data: {
+                name,
+                slug: name.toLowerCase(),
+                price: 99000,
+                features: [],
+            },
+        });
+    }
+
+    async function createOwner(overrides: {
+        name?: string;
+        packageId?: string | null;
+        subscriptionExpiresAt?: Date | null;
+        subscriptionStartedAt?: Date | null;
+    } = {}) {
+        return prisma.user.create({
+            data: {
+                ...createUserData({ role: 'OWNER', name: overrides.name }),
+                packageId: overrides.packageId ?? null,
+                subscriptionExpiresAt: overrides.subscriptionExpiresAt ?? null,
+                subscriptionStartedAt: overrides.subscriptionStartedAt ?? null,
+            },
+        });
+    }
+
     describe('getAllSubscriptions', () => {
-        it('should return all outlet subscriptions with correct data', async () => {
-            // Create outlets with different subscription statuses
-            const outlet1 = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'active-outlet' }),
-                    subscriptionTier: 'PRO',
-                    subscriptionExpiresAt: new Date('2025-12-31'),
-                    subscriptionStartedAt: new Date('2025-01-01'),
-                },
+        it('should return all owner subscriptions with correct data', async () => {
+            const pkg = await createPackage();
+            const now = new Date();
+
+            const owner1 = await createOwner({
+                name: 'Owner Aktif',
+                packageId: pkg.id,
+                subscriptionExpiresAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+                subscriptionStartedAt: now,
+            });
+            await prisma.outlet.create({
+                data: { ...createOutletData({ slug: 'active-outlet' }), ownerId: owner1.id },
             });
 
-            const owner1 = await prisma.user.create({
-                data: {
-                    ...createUserData({ role: 'OWNER' }),
-                    outletId: outlet1.id,
-                },
+            const owner2 = await createOwner({
+                name: 'Owner Kedaluwarsa',
+                packageId: pkg.id,
+                subscriptionExpiresAt: new Date('2024-01-01'), // Expired
+                subscriptionStartedAt: new Date('2023-01-01'),
             });
-
-            const outlet2 = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'expired-outlet' }),
-                    subscriptionTier: 'PRO',
-                    subscriptionExpiresAt: new Date('2024-01-01'), // Expired
-                    subscriptionStartedAt: new Date('2023-01-01'),
-                },
+            await prisma.outlet.create({
+                data: { ...createOutletData({ slug: 'expired-outlet' }), ownerId: owner2.id },
             });
 
             const subscriptions = await service.getAllSubscriptions();
 
             expect(subscriptions).toHaveLength(2);
-            expect(subscriptions[0].outletName).toBeDefined();
-            expect(subscriptions[0].tier).toBeDefined();
+            expect(subscriptions[0].ownerName).toBeDefined();
+            expect(subscriptions[0].packageName).toBe('PRO');
             expect(subscriptions[0].daysRemaining).toBeDefined();
 
             // Check expired status
-            const expiredSub = subscriptions.find(s => s.outletSlug === 'expired-outlet');
+            const expiredSub = subscriptions.find(s => s.userId === owner2.id);
             expect(expiredSub?.isExpired).toBe(true);
+            const activeSub = subscriptions.find(s => s.userId === owner1.id);
+            expect(activeSub?.isExpired).toBe(false);
+            expect(activeSub?.outletCount).toBe(1);
         });
 
         it('should calculate days remaining correctly', async () => {
             const futureDate = new Date();
             futureDate.setDate(futureDate.getDate() + 30); // 30 days from now
 
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'test-outlet' }),
-                    subscriptionExpiresAt: futureDate,
-                },
-            });
+            const owner = await createOwner({ subscriptionExpiresAt: futureDate });
 
             const subscriptions = await service.getAllSubscriptions();
-            const sub = subscriptions.find(s => s.outletSlug === 'test-outlet');
+            const sub = subscriptions.find(s => s.userId === owner.id);
 
             expect(sub?.daysRemaining).toBeGreaterThan(29);
             expect(sub?.daysRemaining).toBeLessThanOrEqual(30);
@@ -124,17 +148,13 @@ describeDb('SubscriptionManagementService', () => {
 
     describe('approvePayment', () => {
         it('should approve payment and extend subscription', async () => {
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'test-outlet' }),
-                    subscriptionTier: 'FREE',
-                    subscriptionExpiresAt: null,
-                },
-            });
+            const pkg = await createPackage();
+            const owner = await createOwner({ subscriptionExpiresAt: null });
 
             const transaction = await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
+                    packageId: pkg.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 100000,
                     status: PaymentStatus.PENDING,
@@ -150,30 +170,30 @@ describeDb('SubscriptionManagementService', () => {
             });
             expect(updatedTx?.status).toBe(PaymentStatus.SETTLEMENT);
 
-            // Check outlet updated
-            const updatedOutlet = await prisma.outlet.findUnique({
-                where: { id: outlet.id },
+            // Check owner subscription updated
+            const updatedOwner = await prisma.user.findUnique({
+                where: { id: owner.id },
             });
-            expect(updatedOutlet?.subscriptionTier).toBe('PRO');
-            expect(updatedOutlet?.isPro).toBe(true);
-            expect(updatedOutlet?.subscriptionExpiresAt).toBeDefined();
+            expect(updatedOwner?.packageId).toBe(pkg.id);
+            expect(updatedOwner?.subscriptionExpiresAt).toBeDefined();
+            const expectedExpiry = Date.now() + 30 * 24 * 60 * 60 * 1000;
+            expect(Math.abs(updatedOwner!.subscriptionExpiresAt!.getTime() - expectedExpiry)).toBeLessThan(5000);
         });
 
         it('should extend from current expiry if subscription is active', async () => {
             const currentExpiry = new Date();
             currentExpiry.setDate(currentExpiry.getDate() + 10); // Active, expires in 10 days
 
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'test-outlet' }),
-                    subscriptionTier: 'PRO',
-                    subscriptionExpiresAt: currentExpiry,
-                },
+            const pkg = await createPackage();
+            const owner = await createOwner({
+                packageId: pkg.id,
+                subscriptionExpiresAt: currentExpiry,
             });
 
             const transaction = await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
+                    packageId: pkg.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 100000,
                     status: PaymentStatus.PENDING,
@@ -183,13 +203,13 @@ describeDb('SubscriptionManagementService', () => {
 
             await service.approvePayment(transaction.id, 30);
 
-            const updatedOutlet = await prisma.outlet.findUnique({
-                where: { id: outlet.id },
+            const updatedOwner = await prisma.user.findUnique({
+                where: { id: owner.id },
             });
 
             // New expiry should be current expiry + 30 days
             const expectedExpiry = new Date(currentExpiry.getTime() + 30 * 24 * 60 * 60 * 1000);
-            const actualExpiry = updatedOutlet?.subscriptionExpiresAt;
+            const actualExpiry = updatedOwner?.subscriptionExpiresAt;
 
             expect(actualExpiry).toBeDefined();
             if (actualExpiry) {
@@ -279,30 +299,16 @@ describeDb('SubscriptionManagementService', () => {
             const pastDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
             // Active subscription
-            const outlet1 = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'active-1' }),
-                    subscriptionExpiresAt: futureDate,
-                },
-            });
-
+            const owner1 = await createOwner({ subscriptionExpiresAt: futureDate });
             // Expired subscription
-            const outlet2 = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'expired-1' }),
-                    subscriptionExpiresAt: pastDate,
-                },
-            });
-
-            // Free outlet
-            const outlet3 = await prisma.outlet.create({
-                data: createOutletData({ slug: 'free-1' }),
-            });
+            await createOwner({ subscriptionExpiresAt: pastDate });
+            // Free owner (no subscription)
+            await createOwner({ subscriptionExpiresAt: null });
 
             // Pending payment
             await prisma.transaction.create({
                 data: {
-                    outletId: outlet1.id,
+                    userId: owner1.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 50000,
                     status: PaymentStatus.PENDING,
@@ -313,7 +319,7 @@ describeDb('SubscriptionManagementService', () => {
             // Settled payment
             await prisma.transaction.create({
                 data: {
-                    outletId: outlet1.id,
+                    userId: owner1.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 100000,
                     status: PaymentStatus.SETTLEMENT,
@@ -323,7 +329,7 @@ describeDb('SubscriptionManagementService', () => {
 
             const stats = await service.getSubscriptionStats();
 
-            expect(stats.totalOutlets).toBe(3);
+            expect(stats.totalOwners).toBe(3);
             expect(stats.activeSubscriptions).toBe(1);
             expect(stats.expiredSubscriptions).toBe(1);
             expect(stats.pendingPayments).toBe(1);

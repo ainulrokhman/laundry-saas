@@ -7,6 +7,7 @@ import { useSession } from "next-auth/react";
 import { formatDateTime, formatCurrency } from "@/lib/utils";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
+import { ApiError, apiFetch, apiPost } from "@/lib/api-client";
 
 type OrderHistory = {
   id: string;
@@ -103,7 +104,7 @@ export default function CustomerDetailPage({
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const role = user?.role as string | undefined;
 
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -142,27 +143,19 @@ export default function CustomerDetailPage({
       try {
         setLoading(true);
         // Fetch with orders included
-        const res = await fetch(
+        const json = await apiFetch<{ data: typeof customer }>(
           `/api/dashboard/customers/${id}?include=orders`,
         );
-        const json = await res.json().catch(() => null);
-
-        if (!res.ok || !json?.success) {
-          if (res.status === 404) {
-            setError("Pelanggan tidak ditemukan");
-          } else {
-            throw new Error(
-              json?.message || json?.error || "Gagal memuat detail pelanggan",
-            );
-          }
-          return;
-        }
 
         setCustomer(json.data);
       } catch (e) {
-        setError(
-          e instanceof Error ? e.message : "Gagal memuat detail pelanggan",
-        );
+        if (e instanceof ApiError && e.status === 404) {
+          setError("Pelanggan tidak ditemukan");
+        } else {
+          setError(
+            e instanceof Error ? e.message : "Gagal memuat detail pelanggan",
+          );
+        }
       } finally {
         setLoading(false);
       }
@@ -174,12 +167,11 @@ export default function CustomerDetailPage({
 
   async function fetchQuotas() {
     try {
-      const res = await fetch(`/api/dashboard/customers/${id}/quotas`);
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setQuotas(json.data.balances);
-        setQuotaTransactions(json.data.transactions);
-      }
+      const json = await apiFetch<{
+        data: { balances: typeof quotas; transactions: typeof quotaTransactions };
+      }>(`/api/dashboard/customers/${id}/quotas`);
+      setQuotas(json.data.balances);
+      setQuotaTransactions(json.data.transactions);
     } catch (e) {
       console.error("Failed to fetch quotas:", e);
     }
@@ -187,11 +179,10 @@ export default function CustomerDetailPage({
 
   async function fetchAvailablePackages() {
     try {
-      const res = await fetch("/api/dashboard/member-packages?active=true");
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setAvailablePackages(json.data);
-      }
+      const json = await apiFetch<{ data: typeof availablePackages }>(
+        "/api/dashboard/member-packages?active=true",
+      );
+      setAvailablePackages(json.data);
     } catch (e) {
       console.error("Failed to fetch packages:", e);
     }
@@ -214,26 +205,16 @@ export default function CustomerDetailPage({
 
     try {
       setPurchaseLoading(true);
-      const res = await fetch(`/api/dashboard/customers/${id}/purchase`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packageId })
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memproses pembelian");
-      }
+      await apiPost(`/api/dashboard/customers/${id}/purchase`, { packageId });
 
       await Swal.fire('Berhasil!', 'Paket telah ditambahkan ke pelanggan.', 'success');
       setShowPurchaseModal(false);
       void fetchQuotas();
       // Reload customer to update isMember status
-      const customerRes = await fetch(`/api/dashboard/customers/${id}`);
-      const customerJson = await customerRes.json();
-      if (customerRes.ok && customerJson.success) {
-        setCustomer(customerJson.data);
-      }
+      const customerJson = await apiFetch<{ data: typeof customer }>(
+        `/api/dashboard/customers/${id}`,
+      );
+      setCustomer(customerJson.data);
     } catch (e) {
       Swal.fire('Error!', e instanceof Error ? e.message : "Gagal memproses pembelian", 'error');
     } finally {

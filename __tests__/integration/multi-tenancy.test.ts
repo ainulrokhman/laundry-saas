@@ -79,6 +79,7 @@ describeDb('Multi-tenancy isolation', () => {
         name: 'Owner A',
       },
     });
+    await prisma.outlet.update({ where: { id: outlet1.id }, data: { ownerId: user1.id } });
     const serviceB = await prisma.service.create({
       data: createServiceData({ outletId: outlet2.id, name: 'Service B' }),
     });

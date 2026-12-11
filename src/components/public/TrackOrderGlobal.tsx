@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatCurrency } from '@/lib/utils';
+import { apiFetch } from '@/lib/api-client';
 
 type TrackResult = {
   trackingCode: string;
@@ -154,15 +155,10 @@ export function TrackOrderGlobal() {
     setResult(null);
 
     try {
-      const res = await fetch(
-        `/api/public/outlet/${encodeURIComponent(normalizedSlug)}/track/${encodeURIComponent(normalizedCode)}`,
-        { method: 'GET' }
+      const json = await apiFetch<{ data: TrackResult }>(
+        `/api/public/outlet/${encodeURIComponent(normalizedSlug)}/track/${encodeURIComponent(normalizedCode)}`
       );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || 'Gagal melacak pesanan.');
-      }
-      setResult(json.data as TrackResult);
+      setResult(json.data);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal melacak pesanan.');
     } finally {

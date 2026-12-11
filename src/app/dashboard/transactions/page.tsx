@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import Swal from "sweetalert2";
 import { formatDateTime, formatCurrency } from "@/lib/utils";
 import { PaymentStatus, TransType } from "@/generated/prisma";
+import { apiFetch } from "@/lib/api-client";
 
 interface Transaction {
   id: string;
@@ -66,12 +67,11 @@ export default function TransactionsPage() {
       if (dateFrom) params.append("dateFrom", dateFrom);
       if (dateTo) params.append("dateTo", dateTo);
 
-      const res = await fetch(
-        `/api/dashboard/transactions?${params.toString()}`,
-      );
-      if (!res.ok) throw new Error("Failed to fetch transactions");
-
-      const data = await res.json();
+      const data = await apiFetch<{
+        data: Transaction[];
+        pagination: typeof pagination;
+        isGlobalMode?: boolean;
+      }>(`/api/dashboard/transactions?${params.toString()}`);
       setTransactions(data.data);
       setPagination(data.pagination);
       setIsGlobalMode(data.isGlobalMode || false);
@@ -93,12 +93,9 @@ export default function TransactionsPage() {
       if (dateFrom) params.append("dateFrom", dateFrom);
       if (dateTo) params.append("dateTo", dateTo);
 
-      const res = await fetch(
+      const data = await apiFetch<{ data: TransactionStats }>(
         `/api/dashboard/transactions/stats?${params.toString()}`,
       );
-      if (!res.ok) throw new Error("Failed to fetch stats");
-
-      const data = await res.json();
       setStats(data.data);
     } catch (error) {
       console.error(error);

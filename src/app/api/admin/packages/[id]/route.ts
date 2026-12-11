@@ -9,6 +9,7 @@ import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { PackageManagementService } from '@/services/admin/PackageManagementService';
 import { z } from 'zod';
 import { PackageFeature } from '@/constants/packageFeatures';
+import { getErrorMessage } from '@/lib/utils';
 
 const updatePackageSchema = z.object({
     name: z.string().min(1).optional(),
@@ -29,10 +30,10 @@ export const GET = withAdminAuth(async (req, session, context: { params: { id: s
         const pkg = await service.getPackageById(params.id);
 
         return NextResponse.json(pkg);
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching package:', error);
         return NextResponse.json(
-            { error: error.message || 'Package not found' },
+            { error: getErrorMessage(error, 'Package not found') },
             { status: 404 }
         );
     }
@@ -48,7 +49,7 @@ export const PUT = withAdminAuth(async (req, session, context: { params: { id: s
         const pkg = await service.updatePackage(params.id, validatedData);
 
         return NextResponse.json(pkg);
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error updating package:', error);
 
         if (error instanceof z.ZodError) {
@@ -59,7 +60,7 @@ export const PUT = withAdminAuth(async (req, session, context: { params: { id: s
         }
 
         return NextResponse.json(
-            { error: error.message || 'Failed to update package' },
+            { error: getErrorMessage(error, 'Failed to update package') },
             { status: 500 }
         );
     }
@@ -72,10 +73,10 @@ export const DELETE = withAdminAuth(async (req, session, context: { params: { id
         await service.deletePackage(params.id);
 
         return NextResponse.json({ success: true });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error deleting package:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to delete package' },
+            { error: getErrorMessage(error, 'Failed to delete package') },
             { status: 500 }
         );
     }

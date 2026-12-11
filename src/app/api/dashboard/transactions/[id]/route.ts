@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server';
 import { withOwnerAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { TransactionManagementService } from '@/services/dashboard/TransactionManagementService';
+import { getErrorMessage } from '@/lib/utils';
 
 const transactionService = new TransactionManagementService();
 
@@ -41,10 +42,10 @@ export const GET = withOwnerAuth(
                 success: true,
                 data: transaction,
             });
-        } catch (error: any) {
+        } catch (error) {
             console.error('Error fetching transaction detail:', error);
 
-            if (error.message === 'Transaction not found') {
+            if (getErrorMessage(error, '') === 'Transaction not found') {
                 return NextResponse.json(
                     { error: 'Transaction not found' },
                     { status: 404 }

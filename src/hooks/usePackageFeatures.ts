@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { PackageFeature, PackageDefinition } from '@/constants/packageFeatures';
+import { apiFetch } from '@/lib/api-client';
 
 interface PackageInfo {
     package: PackageDefinition;
@@ -11,19 +12,15 @@ interface PackageInfo {
 export function usePackageFeatures() {
     const [data, setData] = useState<PackageInfo | null>(null);
     const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<any>(null);
+    const [error, setError] = useState<Error | null>(null);
 
     useEffect(() => {
         async function fetchPackage() {
             try {
-                const res = await fetch('/api/dashboard/subscription/current-package');
-                if (!res.ok) {
-                    throw new Error('Failed to fetch package info');
-                }
-                const json = await res.json();
+                const json = await apiFetch<PackageInfo>('/api/dashboard/subscription/current-package');
                 setData(json);
-            } catch (err: any) {
-                setError(err);
+            } catch (err) {
+                setError(err instanceof Error ? err : new Error(String(err)));
                 console.error('Error in usePackageFeatures:', err);
             } finally {
                 setIsLoading(false);

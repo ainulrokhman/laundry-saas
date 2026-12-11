@@ -16,6 +16,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { Role, PaymentStatus } from '@/generated/prisma';
 import { formatDateTime, formatCurrency } from '@/lib/utils';
+import { apiFetch, apiPost } from '@/lib/api-client';
 
 type PaymentRow = {
     id: string;
@@ -84,7 +85,7 @@ export default function AdminPaymentsPage() {
     const [selectedPayment, setSelectedPayment] = useState<PaymentRow | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
 
-    const userRole = (session?.user as any)?.role as Role | undefined;
+    const userRole = session?.user?.role;
     const canLoad = status === 'authenticated' && userRole === Role.SUPERADMIN;
 
     useEffect(() => {
@@ -117,9 +118,7 @@ export default function AdminPaymentsPage() {
 
     const fetchStats = async () => {
         try {
-            const res = await fetch('/api/admin/payments/stats');
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Gagal memuat statistik');
+            const json = await apiFetch<{ data?: typeof stats }>('/api/admin/payments/stats');
             setStats(json.data || { pending: 0, approved: 0, rejected: 0, total: 0 });
         } catch (e) {
             console.error('Fetch stats error:', e);
@@ -132,9 +131,9 @@ export default function AdminPaymentsPage() {
             setLoading(true);
             setError(null);
             const qs = buildQuery(page);
-            const res = await fetch(`/api/admin/payments?${qs}`);
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Gagal memuat pembayaran');
+            const json = await apiFetch<{ data?: PaymentRow[]; pagination?: typeof pagination }>(
+                `/api/admin/payments?${qs}`
+            );
 
             setPayments(json.data || []);
             if (json.pagination) setPagination(json.pagination);
@@ -152,9 +151,7 @@ export default function AdminPaymentsPage() {
         setDetailLoading(true);
 
         try {
-            const res = await fetch(`/api/admin/payments/${payment.id}`);
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Gagal memuat detail');
+            const json = await apiFetch<{ data: PaymentRow }>(`/api/admin/payments/${payment.id}`);
             setSelectedPayment(json.data);
         } catch (e) {
             console.error('Fetch detail error:', e);
@@ -191,9 +188,9 @@ export default function AdminPaymentsPage() {
         if (!result.isConfirmed) return;
 
         try {
-            const res = await fetch(`/api/admin/payments/${payment.id}/approve`, { method: 'POST' });
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal menyetujui pembayaran');
+            const json = await apiPost<{ message?: string }>(
+                `/api/admin/payments/${payment.id}/approve`
+            );
 
             closeModal();
             await Promise.all([fetchStats(), fetchPayments(pagination.page)]);
@@ -236,13 +233,10 @@ export default function AdminPaymentsPage() {
         if (!result.isConfirmed) return;
 
         try {
-            const res = await fetch(`/api/admin/payments/${payment.id}/reject`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ reason: result.value || undefined }),
-            });
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal menolak pembayaran');
+            const json = await apiPost<{ message?: string }>(
+                `/api/admin/payments/${payment.id}/reject`,
+                { reason: result.value || undefined }
+            );
 
             closeModal();
             await Promise.all([fetchStats(), fetchPayments(pagination.page)]);

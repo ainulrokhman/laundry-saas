@@ -230,10 +230,10 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
     async jwt({ token, user, trigger, session }) {
       if (user) {
         token.userId = user.id;
-        token.outletId = (user as any).outletId;
-        token.role = (user as any).role;
-        token.phone = (user as any).phone;
-        token.name = (user as any).name;
+        token.outletId = user.outletId;
+        token.role = user.role;
+        token.phone = user.phone;
+        token.name = user.name;
       }
 
       // Allow outlet context switching for OWNER via useSession().update({ outletId })
@@ -299,11 +299,11 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).userId = token.userId;
-        (session.user as any).outletId = token.outletId;
-        (session.user as any).role = token.role;
-        (session.user as any).phone = token.phone;
-        (session.user as any).name = (token as any).name;
+        session.user.userId = token.userId ?? '';
+        session.user.outletId = token.outletId ?? null;
+        session.user.role = token.role as Role;
+        session.user.phone = token.phone ?? '';
+        session.user.name = token.name;
       }
       return session;
     },

@@ -8,6 +8,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { formatCurrency } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
+import { apiDelete, apiFetch } from '@/lib/api-client';
 
 type MemberPackage = {
   id: string;
@@ -25,7 +26,7 @@ export default function MemberPackagesPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const userRole = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -74,11 +75,8 @@ export default function MemberPackagesPage() {
   async function fetchOwnedOutlets() {
     try {
       setOutletsLoading(true);
-      const res = await fetch('/api/dashboard/outlets');
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setOwnedOutlets(json.data || []);
-      }
+      const json = await apiFetch<{ data?: typeof ownedOutlets }>('/api/dashboard/outlets');
+      setOwnedOutlets(json.data || []);
     } catch (e) {
       console.error("Failed to fetch outlets", e);
     } finally {
@@ -119,12 +117,7 @@ export default function MemberPackagesPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/dashboard/member-packages');
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Gagal memuat daftar paket');
-      }
+      const json = await apiFetch<{ data?: MemberPackage[] }>('/api/dashboard/member-packages');
 
       setPackages(json.data || []);
     } catch (e) {
@@ -191,16 +184,7 @@ export default function MemberPackagesPage() {
         expiryDays: formData.expiryDays === '' ? null : Number(formData.expiryDays),
       };
 
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Gagal menyimpan paket');
-      }
+      await apiFetch(url, { method, body: payload });
 
       closeModal();
       await fetchPackages();
@@ -234,14 +218,7 @@ export default function MemberPackagesPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/dashboard/member-packages/${pkg.id}`, {
-        method: 'DELETE',
-      });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Gagal menghapus paket');
-      }
+      await apiDelete(`/api/dashboard/member-packages/${pkg.id}`);
 
       await fetchPackages();
       Swal.fire('Terhapus!', 'Paket telah dihapus.', 'success');

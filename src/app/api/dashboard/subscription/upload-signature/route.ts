@@ -10,6 +10,7 @@ import { withAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { FileUploadService } from '@/services/upload/FileUploadService';
 import { Role } from '@/generated/prisma';
+import { getErrorMessage } from '@/lib/utils';
 
 const fileUploadService = new FileUploadService();
 
@@ -29,10 +30,10 @@ export const POST = withAuth(async (request: Request, session: ExtendedSession) 
             success: true,
             data: signature,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error generating upload signature:', error);
         return NextResponse.json(
-            { error: 'Failed to generate upload signature', message: error.message },
+            { error: 'Failed to generate upload signature', message: getErrorMessage(error) },
             { status: 500 }
         );
     }

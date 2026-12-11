@@ -6,6 +6,7 @@
 
 'use client';
 
+import { apiDelete, apiFetch, apiPatch, apiPost, apiPut } from '@/lib/api-client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { PackageFeature, FEATURE_LABELS } from '@/constants/packageFeatures';
@@ -54,9 +55,7 @@ export default function PackagesPage() {
     const fetchPackages = async () => {
         try {
             setLoading(true);
-            const res = await fetch(`/api/admin/packages?includeInactive=${showInactive}`);
-            if (!res.ok) throw new Error('Failed to fetch packages');
-            const data = await res.json();
+            const data = await apiFetch<Package[]>(`/api/admin/packages?includeInactive=${showInactive}`);
             setPackages(data);
         } catch (error) {
             console.error('Error fetching packages:', error);
@@ -110,24 +109,14 @@ export default function PackagesPage() {
                 : '/api/admin/packages';
             const method = editingPackage ? 'PUT' : 'POST';
 
-            const res = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData),
-            });
-
-            const json = await res.json();
-
-            if (!res.ok) {
-                throw new Error(json.error || json.message || 'Failed to save package');
-            }
+            await apiFetch(url, { method, body: formData });
 
             alert(`Package ${editingPackage ? 'updated' : 'created'} successfully!`);
             setShowModal(false);
             fetchPackages();
-        } catch (error: any) {
+        } catch (error) {
             console.error('Save error:', error);
-            alert(error.message);
+            alert(error instanceof Error ? error.message : 'Failed to save package');
         } finally {
             setFormSaving(false);
         }
@@ -146,27 +135,19 @@ export default function PackagesPage() {
         if (!confirm('Initialize default packages (Bersih, Wangi, Licin)?')) return;
 
         try {
-            const res = await fetch('/api/admin/packages/initialize', { method: 'POST' });
-            const data = await res.json();
-
-            if (res.ok) {
-                alert(data.message);
-                fetchPackages();
-            } else {
-                alert(data.error);
-            }
+            const data = await apiPost<{ message: string }>('/api/admin/packages/initialize');
+            alert(data.message);
+            fetchPackages();
         } catch (error) {
             console.error('Error initializing packages:', error);
-            alert('Failed to initialize packages');
+            alert(error instanceof Error ? error.message : 'Failed to initialize packages');
         }
     };
 
     const togglePackageStatus = async (id: string) => {
         try {
-            const res = await fetch(`/api/admin/packages/${id}/toggle`, { method: 'PATCH' });
-            if (res.ok) {
-                fetchPackages();
-            }
+            await apiPatch(`/api/admin/packages/${id}/toggle`);
+            fetchPackages();
         } catch (error) {
             console.error('Error toggling package status:', error);
         }
@@ -176,18 +157,12 @@ export default function PackagesPage() {
         if (!confirm(`Delete package "${name}"? This cannot be undone.`)) return;
 
         try {
-            const res = await fetch(`/api/admin/packages/${id}`, { method: 'DELETE' });
-            const data = await res.json();
-
-            if (res.ok) {
-                alert('Package deleted successfully');
-                fetchPackages();
-            } else {
-                alert(data.error);
-            }
+            await apiDelete(`/api/admin/packages/${id}`);
+            alert('Package deleted successfully');
+            fetchPackages();
         } catch (error) {
             console.error('Error deleting package:', error);
-            alert('Failed to delete package');
+            alert(error instanceof Error ? error.message : 'Failed to delete package');
         }
     };
 
@@ -195,22 +170,12 @@ export default function PackagesPage() {
         if (!confirm(`Set "${pkg.name}" as the default package for new registrations?`)) return;
 
         try {
-            const res = await fetch(`/api/admin/packages/${pkg.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ isDefault: true }),
-            });
-
-            if (res.ok) {
-                alert(`"${pkg.name}" is now the default package.`);
-                fetchPackages();
-            } else {
-                const data = await res.json();
-                alert(data.error || 'Failed to set default package');
-            }
+            await apiPut(`/api/admin/packages/${pkg.id}`, { isDefault: true });
+            alert(`"${pkg.name}" is now the default package.`);
+            fetchPackages();
         } catch (error) {
             console.error('Error setting default package:', error);
-            alert('An error occurred');
+            alert(error instanceof Error ? error.message : 'Failed to set default package');
         }
     };
 

@@ -13,72 +13,17 @@ import { useSession } from "next-auth/react";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
-
-type OrderStatus =
-  | "QUEUED"
-  | "WASHING"
-  | "DRYING"
-  | "IRONING"
-  | "READY"
-  | "TAKEN";
-type PaymentStatus = "UNPAID" | "PENDING" | "SETTLEMENT" | "FAILURE";
-
-type OrderItemRow = {
-  id: string;
-  serviceName: string;
-  serviceType: string;
-  serviceUnit: string | null;
-  quantity: number;
-  unitPrice: number;
-  subtotal: number;
-};
-
-type StatusHistoryRow = {
-  id: string;
-  fromStatus: OrderStatus;
-  toStatus: OrderStatus;
-  createdAt: string;
-  changedByUser: { id: string; name: string; phone: string } | null;
-};
-
-type OrderDetail = {
-  id: string;
-  trackingCode: string;
-  status: OrderStatus;
-  paymentStatus: PaymentStatus;
-  totalAmount: number;
-  customerName: string | null;
-  customerPhone: string | null;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-  completedAt: string | null;
-  paidAt: string | null;
-  paymentNote: string | null;
-  dpAmount?: number;
-  dpPaidAt?: string | null;
-  items?: OrderItemRow[];
-  statusHistory?: StatusHistoryRow[];
-  transactions?: Array<{
-    id: string;
-    amount: number;
-    paymentMethod: string;
-    status: PaymentStatus;
-    createdAt: string;
-  }>;
-  outlet?: {
-    id: string;
-    name: string;
-    slug: string;
-  };
-};
-
-type ApiDetailResponse = {
-  success: boolean;
-  data?: OrderDetail;
-  error?: string;
-  message?: string;
-};
+import { apiFetch, apiPatch } from "@/lib/api-client";
+import {
+  orderStatusBadge as statusBadge,
+  paymentBadge,
+  paymentLabel as labelPayment,
+} from "@/lib/order-status";
+import type {
+  ApiDetailResponse,
+  OrderDetail,
+  OrderStatus,
+} from "./order-detail-types";
 
 const steps: Array<{ key: OrderStatus; label: string; icon: string }> = [
   { key: "QUEUED", label: "Antrian", icon: "fas fa-receipt" },
@@ -89,36 +34,9 @@ const steps: Array<{ key: OrderStatus; label: string; icon: string }> = [
   { key: "TAKEN", label: "Sudah Diambil", icon: "fas fa-check-circle" },
 ];
 
-function statusBadge(status: OrderStatus): string {
-  const map: Record<OrderStatus, string> = {
-    QUEUED: "bg-info",
-    WASHING: "bg-warning",
-    DRYING: "bg-primary",
-    IRONING: "bg-secondary",
-    READY: "bg-success",
-    TAKEN: "bg-dark",
-  };
-  return map[status] || "bg-secondary";
-}
-
 function labelStatus(status: OrderStatus): string {
   const found = steps.find((s) => s.key === status);
   return found?.label || status;
-}
-
-function labelPayment(status: PaymentStatus): string {
-  if (status === "SETTLEMENT") return "Lunas";
-  if (status === "UNPAID") return "Belum dibayar";
-  if (status === "PENDING") return "DP";
-  if (status === "FAILURE") return "Gagal";
-  return status;
-}
-
-function paymentBadge(status: PaymentStatus): string {
-  if (status === "SETTLEMENT") return "bg-success";
-  if (status === "UNPAID") return "bg-danger";
-  if (status === "PENDING") return "bg-warning";
-  return "bg-secondary";
 }
 
 export default function OrderDetailPage() {
@@ -128,7 +46,7 @@ export default function OrderDetailPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const role = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -174,18 +92,9 @@ export default function OrderDetailPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(
+      const json = await apiFetch<ApiDetailResponse>(
         `/api/dashboard/orders/${encodeURIComponent(String(orderId))}`,
-        { method: "GET" },
       );
-      const json = (await res
-        .json()
-        .catch(() => null)) as ApiDetailResponse | null;
-      if (!res.ok || !json?.success) {
-        throw new Error(
-          json?.message || json?.error || "Gagal memuat detail order",
-        );
-      }
       setDetail(json.data || null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat detail order");
@@ -213,20 +122,10 @@ export default function OrderDetailPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(
+      await apiPatch(
         `/api/dashboard/orders/${encodeURIComponent(String(detail.id))}/status`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: next }),
-        },
+        { status: next },
       );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(
-          json?.message || json?.error || "Gagal memperbarui status order",
-        );
-      }
 
       setRefreshKey((k) => k + 1);
       await Swal.fire({

@@ -9,7 +9,7 @@ export default async function SettingsIndexRedirectPage() {
     redirect('/login');
   }
 
-  const user = session.user as any;
+  const user = session.user;
   const userRole = user?.role as Role | undefined;
 
   // Only OWNER and STAFF can access settings

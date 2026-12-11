@@ -10,6 +10,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Swal from 'sweetalert2';
 import { ApiResponse } from '@/types';
+import { ApiError, apiPost } from '@/lib/api-client';
 // Import SweetAlert2 CSS
 import 'sweetalert2/dist/sweetalert2.min.css';
 
@@ -62,26 +63,23 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/auth/otp/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, type: 'REGISTER' }),
-      });
+      const data = await apiPost<ApiResponse<{ remaining: number; resetAt: string }>>(
+        '/api/auth/otp/request',
+        { phone, type: 'REGISTER' }
+      );
 
-      const data: ApiResponse<{ remaining: number; resetAt: string }> = await response.json();
-
-      if (data.success) {
-        setRateLimitInfo(data.data || null);
-        showSuccess('Kode OTP telah dikirim ke WhatsApp Anda');
-        setStep(2);
-      } else {
-        showError(data.error || 'Gagal mengirim OTP');
-        if (data.data) {
-          setRateLimitInfo(data.data);
-        }
-      }
+      setRateLimitInfo(data.data || null);
+      showSuccess('Kode OTP telah dikirim ke WhatsApp Anda');
+      setStep(2);
     } catch (err) {
-      showError('Error jaringan. Silakan coba lagi.');
+      if (err instanceof ApiError) {
+        showError(err.message);
+        if (err.data) {
+          setRateLimitInfo(err.data as { remaining: number; resetAt: string });
+        }
+      } else {
+        showError('Error jaringan. Silakan coba lagi.');
+      }
     } finally {
       setLoading(false);
     }
@@ -97,22 +95,14 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/auth/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, code: otpCode, type: 'REGISTER' }),
-      });
+      await apiPost('/api/auth/otp/verify', { phone, code: otpCode, type: 'REGISTER' });
 
-      const data: ApiResponse = await response.json();
-
-      if (data.success) {
-        showSuccess('OTP berhasil diverifikasi');
-        setStep(3);
-      } else {
-        showError(data.error || 'Kode OTP tidak valid');
-      }
+      showSuccess('OTP berhasil diverifikasi');
+      setStep(3);
     } catch (err) {
-      showError('Error jaringan. Silakan coba lagi.');
+      showError(
+        err instanceof ApiError ? err.message : 'Error jaringan. Silakan coba lagi.'
+      );
     } finally {
       setLoading(false);
     }
@@ -145,36 +135,28 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone,
-          otpCode,
-          name,
-          outletName,
-          outletAddress,
-          pin,
-        }),
+      await apiPost('/api/auth/register', {
+        phone,
+        otpCode,
+        name,
+        outletName,
+        outletAddress,
+        pin,
       });
 
-      const data: ApiResponse = await response.json();
-
-      if (data.success) {
-        Swal.fire({
-          icon: 'success',
-          title: 'Registrasi Berhasil!',
-          text: 'Akun Anda telah dibuat. Mengalihkan ke halaman login...',
-          showConfirmButton: false,
-          timer: 2000,
-        }).then(() => {
-          router.push('/login');
-        });
-      } else {
-        showError(data.error || 'Registrasi gagal');
-      }
+      Swal.fire({
+        icon: 'success',
+        title: 'Registrasi Berhasil!',
+        text: 'Akun Anda telah dibuat. Mengalihkan ke halaman login...',
+        showConfirmButton: false,
+        timer: 2000,
+      }).then(() => {
+        router.push('/login');
+      });
     } catch (err) {
-      showError('Error jaringan. Silakan coba lagi.');
+      showError(
+        err instanceof ApiError ? err.message : 'Error jaringan. Silakan coba lagi.'
+      );
     } finally {
       setLoading(false);
     }

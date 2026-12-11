@@ -20,6 +20,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { Role, PaymentStatus } from '@/generated/prisma';
 import { formatCurrency, formatDateTime } from '@/lib/utils';
+import { apiFetch } from '@/lib/api-client';
 
 // Dynamic import for ApexCharts (no SSR)
 const Chart = dynamic(() => import('react-apexcharts'), { ssr: false });
@@ -111,7 +112,7 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const userRole = (session?.user as any)?.role as Role | undefined;
+  const userRole = session?.user?.role;
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -134,12 +135,7 @@ export default function AdminDashboardPage() {
       setLoading(true);
       setError(null);
 
-      const res = await fetch('/api/admin/dashboard/stats');
-      const json = await res.json();
-
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || 'Gagal memuat statistik');
-      }
+      const json = await apiFetch<{ data: DashboardStats }>('/api/admin/dashboard/stats');
 
       setStats(json.data);
     } catch (err) {

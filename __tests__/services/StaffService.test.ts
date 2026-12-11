@@ -15,19 +15,19 @@ const mockUpdate = vi.fn();
 const mockCanAddStaff = vi.fn();
 
 vi.mock('@/repositories/UserRepository', () => ({
-  UserRepository: vi.fn().mockImplementation(() => ({
-    findAll: mockFindAll,
-    findById: mockFindById,
-    findByPhone: mockFindByPhone,
-    create: mockCreate,
-    update: mockUpdate,
-  })),
+  UserRepository: class {
+    findAll = mockFindAll;
+    findById = mockFindById;
+    findByPhone = mockFindByPhone;
+    create = mockCreate;
+    update = mockUpdate;
+  },
 }));
 
 vi.mock('@/services/PackageFeatureService', () => ({
-  PackageFeatureService: vi.fn().mockImplementation(() => ({
-    canAddStaff: mockCanAddStaff,
-  })),
+  PackageFeatureService: class {
+    canAddStaff = mockCanAddStaff;
+  },
 }));
 
 vi.mock('bcryptjs', () => ({
@@ -81,17 +81,17 @@ describe('StaffService', () => {
 
   describe('getStaffById', () => {
     it('should return staff when found and belongs to outlet', async () => {
-      const result = await service.getStaffById('outlet-1', 'user-1');
+      const result = await service.getStaffById('user-1', { outletId: 'outlet-1' });
       expect(result).toBeTruthy();
       expect(result.outletId).toBe('outlet-1');
       expect(result.role).toBe(Role.STAFF);
     });
 
     it('should throw NOT_FOUND when user not found', async () => {
-      mockFindById.mockResolvedValueOnce(null);
+      mockFindById.mockResolvedValue(null);
 
-      await expect(service.getStaffById('outlet-1', 'user-1')).rejects.toThrow(StaffServiceError);
-      await expect(service.getStaffById('outlet-1', 'user-1')).rejects.toMatchObject({
+      await expect(service.getStaffById('user-1', { outletId: 'outlet-1' })).rejects.toThrow(StaffServiceError);
+      await expect(service.getStaffById('user-1', { outletId: 'outlet-1' })).rejects.toMatchObject({
         code: 'NOT_FOUND',
       });
     });
@@ -103,7 +103,7 @@ describe('StaffService', () => {
         outletId: 'outlet-2',
       });
 
-      await expect(service.getStaffById('outlet-1', 'user-1')).rejects.toThrow(StaffServiceError);
+      await expect(service.getStaffById('user-1', { outletId: 'outlet-1' })).rejects.toThrow(StaffServiceError);
     });
   });
 

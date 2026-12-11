@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { PackageManagementService } from '@/services/admin/PackageManagementService';
+import { getErrorMessage } from '@/lib/utils';
 
 export const POST = withAdminAuth(async () => {
     try {
@@ -17,10 +18,10 @@ export const POST = withAdminAuth(async () => {
             message: 'Default packages initialized successfully',
             packages,
         }, { status: 201 });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error initializing packages:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to initialize packages' },
+            { error: getErrorMessage(error, 'Failed to initialize packages') },
             { status: 500 }
         );
     }

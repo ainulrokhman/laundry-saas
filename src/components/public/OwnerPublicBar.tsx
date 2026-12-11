@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { apiFetch } from '@/lib/api-client';
 
 type OwnedOutlet = {
   id: string;
@@ -12,7 +13,7 @@ type OwnedOutlet = {
 
 export function OwnerPublicBar(props: { slug: string }) {
   const { data: session, status } = useSession();
-  const user = session?.user as any;
+  const user = session?.user;
   const role = user?.role as string | undefined;
   const activeOutletId = (user?.outletId as string | null | undefined) ?? null;
 
@@ -28,13 +29,11 @@ export function OwnerPublicBar(props: { slug: string }) {
 
       setOutletsLoading(true);
       try {
-        const res = await fetch('/api/dashboard/outlets', { method: 'GET' });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.message || json?.error || 'Gagal memuat daftar outlet');
-        }
+        const json = await apiFetch<{
+          data?: Array<{ id: unknown; name: unknown; slug: unknown }>;
+        }>('/api/dashboard/outlets');
         const list: OwnedOutlet[] = Array.isArray(json?.data)
-          ? json.data.map((o: any) => ({
+          ? json.data.map((o) => ({
               id: String(o.id),
               name: String(o.name),
               slug: String(o.slug),

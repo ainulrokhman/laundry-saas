@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import ContentHeader from '@/components/adminlte/ContentHeader';
 import { useRouter } from 'next/navigation';
 import Swal from 'sweetalert2';
+import { apiFetch, apiPost } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/utils';
 
 interface Package {
     id: string;
@@ -31,11 +33,8 @@ export default function UpgradePage() {
 
     const fetchPackages = async () => {
         try {
-            const res = await fetch('/api/packages');
-            const json = await res.json();
-            if (json.success) {
-                setPackages(json.data);
-            }
+            const json = await apiFetch<{ data: Package[] }>('/api/packages');
+            setPackages(json.data);
         } catch (error) {
             console.error('Error fetching packages:', error);
         } finally {
@@ -64,10 +63,16 @@ export default function UpgradePage() {
 
     const uploadToCloudinary = async (file: File): Promise<string> => {
         // 1. Get Signature
-        const sigRes = await fetch('/api/dashboard/subscription/upload-signature', { method: 'POST' });
-        const sigJson = await sigRes.json();
-
-        if (!sigJson.success) throw new Error(sigJson.error || 'Failed to get signature');
+        const sigJson = await apiPost<{
+            data: {
+                signature: string;
+                timestamp: number;
+                apiKey: string;
+                cloudName: string;
+                folder: string;
+                publicId: string;
+            };
+        }>('/api/dashboard/subscription/upload-signature');
         const { signature, timestamp, apiKey, cloudName, folder, publicId } = sigJson.data;
 
         // 2. Upload
@@ -101,27 +106,18 @@ export default function UpgradePage() {
             const proofUrl = await uploadToCloudinary(file);
 
             // 2. Submit Upgrade Request
-            const res = await fetch('/api/subscription/upgrade', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    packageId: selectedPackage.id,
-                    proofUrl: proofUrl,
-                }),
+            await apiPost('/api/subscription/upgrade', {
+                packageId: selectedPackage.id,
+                proofUrl: proofUrl,
             });
 
-            const json = await res.json();
-            if (json.success) {
-                Swal.fire('Berhasil!', 'Permintaan upgrade berhasil dikirim. Admin akan memverifikasi pembayaran Anda.', 'success')
-                    .then(() => {
-                        router.push('/dashboard/settings/subscription');
-                    });
-            } else {
-                throw new Error(json.error || 'Gagal mengirim permintaan');
-            }
+            Swal.fire('Berhasil!', 'Permintaan upgrade berhasil dikirim. Admin akan memverifikasi pembayaran Anda.', 'success')
+                .then(() => {
+                    router.push('/dashboard/settings/subscription');
+                });
 
-        } catch (error: any) {
-            Swal.fire('Error', error.message || 'Terjadi kesalahan', 'error');
+        } catch (error) {
+            Swal.fire('Error', getErrorMessage(error), 'error');
         } finally {
             setUploading(false);
         }

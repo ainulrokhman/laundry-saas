@@ -10,6 +10,7 @@ import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { SubscriptionManagementService } from '@/services/admin/SubscriptionManagementService';
 import { z } from 'zod';
+import { getErrorMessage } from '@/lib/utils';
 
 const subscriptionService = new SubscriptionManagementService();
 
@@ -33,7 +34,7 @@ export const PUT = withAdminAuth(async (request: Request, session: ExtendedSessi
             success: true,
             message: 'Subscription updated successfully',
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error updating subscription:', error);
 
         if (error instanceof z.ZodError) {
@@ -44,7 +45,7 @@ export const PUT = withAdminAuth(async (request: Request, session: ExtendedSessi
         }
 
         return NextResponse.json(
-            { success: false, error: error.message || 'Failed to update subscription' },
+            { success: false, error: getErrorMessage(error, 'Failed to update subscription') },
             { status: 500 }
         );
     }

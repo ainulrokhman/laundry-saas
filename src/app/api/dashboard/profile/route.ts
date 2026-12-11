@@ -25,7 +25,7 @@ export const PUT = withAuth(async (request: Request, session: ExtendedSession) =
         name: updatedUser.name,
       },
     } as ApiResponse);
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof z.ZodError) {
       return Response.json({
         success: false,

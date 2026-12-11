@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
+import { ApiError, apiFetch, apiPost, apiPut } from '@/lib/api-client';
 
 type LandingPageData = {
   id: string;
@@ -32,7 +33,7 @@ export default function LandingPageSettingsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const userRole = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -105,11 +106,8 @@ export default function LandingPageSettingsPage() {
 
   async function fetchOutlets() {
     try {
-      const res = await fetch('/api/dashboard/outlets');
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
-        setOutlets(json.data || []);
-      }
+      const json = await apiFetch<{ data?: typeof outlets }>('/api/dashboard/outlets');
+      setOutlets(json.data || []);
     } catch (e) {
       console.error('Failed to fetch outlets:', e);
     }
@@ -125,12 +123,7 @@ export default function LandingPageSettingsPage() {
         ? `/api/dashboard/settings/landing-page?outletId=${encodeURIComponent(oid)}`
         : '/api/dashboard/settings/landing-page';
       
-      const res = await fetch(url, { method: 'GET' });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memuat pengaturan landing page');
-      }
+      const json = await apiFetch<{ data: LandingPageData | null; isGlobalMode?: boolean }>(url);
 
       setIsGlobalMode(json.isGlobalMode || false);
 
@@ -171,15 +164,19 @@ export default function LandingPageSettingsPage() {
   }
 
   async function uploadToCloudinary(kind: 'logo' | 'cover', file: File): Promise<string> {
-    const sigRes = await fetch('/api/dashboard/settings/landing-page/upload-signature', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, outletId: selectedOutletId }),
+    const sigJson = await apiPost<{
+      data?: {
+        cloudName?: string;
+        apiKey?: string;
+        timestamp?: number;
+        signature?: string;
+        folder?: string;
+        publicId?: string;
+      };
+    }>('/api/dashboard/settings/landing-page/upload-signature', {
+      kind,
+      outletId: selectedOutletId,
     });
-    const sigJson = await sigRes.json().catch(() => null);
-    if (!sigRes.ok || !sigJson?.success) {
-      throw new Error(sigJson?.message || sigJson?.error || 'Gagal membuat signature upload');
-    }
 
     const { cloudName, apiKey, timestamp, signature, folder, publicId } = sigJson.data || {};
     if (!cloudName || !apiKey || !timestamp || !signature || !folder || !publicId) {
@@ -208,16 +205,11 @@ export default function LandingPageSettingsPage() {
   }
 
   async function savePartial(update: Partial<typeof form>) {
-    const res = await fetch('/api/dashboard/settings/landing-page', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...update, outletId: selectedOutletId }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success) {
-      throw new Error(json?.message || json?.error || 'Gagal menyimpan perubahan');
-    }
-    setData(json.data as LandingPageData);
+    const json = await apiPut<{ data: LandingPageData }>(
+      '/api/dashboard/settings/landing-page',
+      { ...update, outletId: selectedOutletId }
+    );
+    setData(json.data);
   }
 
   async function handleUpload(kind: 'logo' | 'cover') {
@@ -316,19 +308,18 @@ export default function LandingPageSettingsPage() {
         return;
       }
 
-      const res = await fetch('/api/dashboard/settings/landing-page', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, outletId: selectedOutletId }),
-      });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        if (Array.isArray(json?.errors)) {
+      let json: { data: LandingPageData; message?: string };
+      try {
+        json = await apiPut('/api/dashboard/settings/landing-page', {
+          ...form,
+          outletId: selectedOutletId,
+        });
+      } catch (err) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const fe: Record<string, string> = {};
-          for (const err of json.errors) {
-            if (err?.field && err?.message) {
-              fe[String(err.field)] = String(err.message);
+          for (const fieldError of err.errors) {
+            if (fieldError?.field && fieldError?.message) {
+              fe[String(fieldError.field)] = String(fieldError.message);
             }
           }
           if (Object.keys(fe).length > 0) {
@@ -336,10 +327,10 @@ export default function LandingPageSettingsPage() {
             return;
           }
         }
-        throw new Error(json?.message || json?.error || 'Gagal menyimpan pengaturan landing page');
+        throw err;
       }
 
-      setData(json.data as LandingPageData);
+      setData(json.data);
       await Swal.fire({
         icon: 'success',
         title: 'Berhasil',

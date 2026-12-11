@@ -5,6 +5,8 @@ import { useSession } from 'next-auth/react';
 import ContentHeader from '@/components/adminlte/ContentHeader';
 import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
+import { apiPut } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/utils';
 
 export default function ProfilePage() {
   const { data: session, update } = useSession();
@@ -17,8 +19,8 @@ export default function ProfilePage() {
   useEffect(() => {
     if (session?.user) {
       setName(session.user.name || '');
-      setPhone((session.user as any).phone || '');
-      setRole((session.user as any).role || '');
+      setPhone((session.user).phone || '');
+      setRole((session.user).role || '');
       setLoading(false);
     }
   }, [session]);
@@ -32,13 +34,10 @@ export default function ProfilePage() {
 
     setSaving(true);
     try {
-      const res = await fetch('/api/dashboard/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      });
-
-      const json = await res.json();
+      const json = await apiPut<{ success?: boolean; error?: string }>(
+        '/api/dashboard/profile',
+        { name }
+      );
       if (json.success) {
         await update({ name }); // Update session
         Swal.fire({
@@ -51,8 +50,8 @@ export default function ProfilePage() {
       } else {
         throw new Error(json.error || 'Gagal memperbarui profil');
       }
-    } catch (error: any) {
-      Swal.fire('Error', error.message, 'error');
+    } catch (error) {
+      Swal.fire('Error', getErrorMessage(error), 'error');
     } finally {
       setSaving(false);
     }

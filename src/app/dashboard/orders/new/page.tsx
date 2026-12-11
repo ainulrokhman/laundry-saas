@@ -5,47 +5,23 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, getErrorMessage } from "@/lib/utils";
 import { Receipt } from '@/components/dashboard/Receipt';
 import styles from "./pos-fullscreen.module.css";
+import { apiFetch, apiPost } from "@/lib/api-client";
+import {
+    allowDecimalQty,
+    defaultQuantity,
+    type CartItem,
+    type PosService,
+    type ServiceType,
+} from "./pos-types";
 
-// Types derived from original code
-type ServiceType = "KILOAN" | "SATUAN" | "PAKET";
-
-type PosService = {
-    id: string;
-    name: string;
-    type: ServiceType;
-    price: number;
-    memberPrice: number;
-    unit: string | null;
-    description: string | null;
-    isActive: boolean;
-};
-
-type CartItem = {
-    key: string;
-    serviceId: string;
-    serviceName: string;
-    serviceType: ServiceType;
-    serviceUnit: string | null;
-    quantity: number;
-    unitPrice: number;
-    quantityInputValue?: string;
-};
-
-function defaultQuantity(type: ServiceType): number {
-    return type === "KILOAN" ? 1 : 1;
-}
-
-function allowDecimalQty(type: ServiceType): boolean {
-    return type === "KILOAN";
-}
 
 export default function NewOrderPage() {
     const { data: session, status, update } = useSession();
     const router = useRouter();
-    const user = session?.user as any;
+    const user = session?.user;
     const role = user?.role as string | undefined;
 
     // -- LOGIC STATES --
@@ -133,9 +109,8 @@ export default function NewOrderPage() {
     async function fetchOwnedOutlets() {
         try {
             setOutletsLoading(true);
-            const res = await fetch("/api/dashboard/outlets", { method: "GET" });
-            const json = await res.json().catch(() => null);
-            if (res.ok && json?.success) {
+            const json = await apiFetch<{ data?: typeof ownedOutlets }>("/api/dashboard/outlets");
+            {
                 setOwnedOutlets(json.data || []);
                 // If only one outlet, auto select? Maybe better let user confirm
             }
@@ -162,9 +137,7 @@ export default function NewOrderPage() {
 
     async function fetchServices() {
         try {
-            const res = await fetch("/api/dashboard/pos/services", { method: "GET" });
-            const json = await res.json().catch(() => null);
-            if (!res.ok || !json?.success) throw new Error(json?.message || "Gagal memuat layanan");
+            const json = await apiFetch<{ data?: PosService[]; outletName?: string }>("/api/dashboard/pos/services");
             setServices((json.data || []).filter((s: PosService) => s.isActive));
             if (json.outletName) setOutletName(json.outletName);
         } finally {
@@ -175,18 +148,17 @@ export default function NewOrderPage() {
     // Customer Fetching (Simplified for new UI)
     async function fetchRecentCustomers() { /* ... reused logic ... */
         try {
-            const res = await fetch(`/api/dashboard/customers?limit=10`);
-            const json = await res.json();
-            if (res.ok && json?.success) setRecentCustomers(json.data);
+            const json = await apiFetch<{ data: typeof recentCustomers }>(`/api/dashboard/customers?limit=10`);
+            setRecentCustomers(json.data);
         } catch (_e) { console.error(_e); }
     }
 
     async function searchCustomers(query: string) {
         try {
-            const res = await fetch(`/api/dashboard/customers?search=${encodeURIComponent(query)}&limit=10`);
-            const json = await res.json();
-            if (res.ok && json?.success) setSearchedCustomers(json.data);
-            else setSearchedCustomers([]);
+            const json = await apiFetch<{ data: typeof searchedCustomers }>(
+                `/api/dashboard/customers?search=${encodeURIComponent(query)}&limit=10`
+            );
+            setSearchedCustomers(json.data);
         } catch (_e) {
             setSearchedCustomers([]);
         } finally {
@@ -197,11 +169,10 @@ export default function NewOrderPage() {
     async function fetchCustomerQuotas(id: string) {
         try {
             setLoadingQuotas(true);
-            const res = await fetch(`/api/dashboard/customers/${id}/quotas`);
-            const json = await res.json();
-            if (res.ok && json?.success) {
-                setCustomerQuotas(json.data.balances || []);
-            }
+            const json = await apiFetch<{ data: { balances?: typeof customerQuotas } }>(
+                `/api/dashboard/customers/${id}/quotas`
+            );
+            setCustomerQuotas(json.data.balances || []);
         } catch (_e) {
             console.error("Failed to fetch quotas:", _e);
         } finally {
@@ -225,20 +196,18 @@ export default function NewOrderPage() {
         if (!newCustomerName.trim()) return;
         setAddingCustomer(true);
         try {
-            const res = await fetch("/api/dashboard/customers", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name: newCustomerName.trim(), phone: newCustomerPhone.trim() || undefined }),
+            const json = await apiPost<{ data?: Parameters<typeof selectCustomer>[0] }>("/api/dashboard/customers", {
+                name: newCustomerName.trim(),
+                phone: newCustomerPhone.trim() || undefined,
             });
-            const json = await res.json();
-            if (res.ok && json?.success && json?.data) {
+            if (json?.data) {
                 selectCustomer(json.data);
                 setNewCustomerName(""); setNewCustomerPhone(""); setShowAddCustomerForm(false);
                 void fetchRecentCustomers();
             } else {
-                alert(json?.message || "Gagal menambah pelanggan");
+                alert("Gagal menambah pelanggan");
             }
-        } catch (_e) { alert("Gagal menambah pelanggan"); }
+        } catch (e) { alert(e instanceof Error ? e.message : "Gagal menambah pelanggan"); }
         finally { setAddingCustomer(false); }
     }
 
@@ -493,13 +462,10 @@ export default function NewOrderPage() {
                 cashReceived: paymentType === "quota" ? 0 : parseIdr(cashReceivedDigits),
             };
 
-            const res = await fetch("/api/dashboard/orders", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-            });
-            const json = await res.json();
-            if (!res.ok || !json.success) throw new Error(json.message || "Gagal order");
+            const json = await apiPost<{ data?: { trackingCode?: string; id?: string } }>(
+                "/api/dashboard/orders",
+                payload
+            );
 
             const trackingCode = json.data?.trackingCode;
             const orderId = json.data?.id;
@@ -536,8 +502,8 @@ export default function NewOrderPage() {
             setShowPaymentModal(false);
             setShowReceiptModal(true);
 
-        } catch (e: any) {
-            Swal.fire("Gagal", e.message, "error");
+        } catch (e) {
+            Swal.fire("Gagal", getErrorMessage(e), "error");
         } finally {
             setSubmitting(false);
         }

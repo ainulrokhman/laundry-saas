@@ -76,8 +76,8 @@ export function withAuth<T = any>(
       }
 
       // Safely extract session data
-      const user = session.user as any;
-      const outletId = user.outletId ?? user.outlet_id ?? null;
+      const user = session.user;
+      const outletId = user.outletId ?? null;
 
       const extendedSession: ExtendedSession = {
         userId: user.userId || user.id,

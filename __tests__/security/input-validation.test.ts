@@ -26,9 +26,9 @@ const createOrderMock = vi.hoisted(() =>
 );
 
 vi.mock('@/services/OrderService', () => ({
-  OrderService: vi.fn().mockImplementation(() => ({
-    createOrder: createOrderMock,
-  })),
+  OrderService: class {
+    createOrder = createOrderMock;
+  },
 }));
 
 function makeSession(params: { userId: string; role: Role; outletId: string }) {

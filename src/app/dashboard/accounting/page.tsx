@@ -8,8 +8,9 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import Swal from 'sweetalert2';
+import { apiFetch } from '@/lib/api-client';
 
 type ProfitData = {
   totalRevenue: number;
@@ -36,7 +37,7 @@ export default function AccountingPage() {
     if (status === 'unauthenticated') {
       router.push('/login');
     } else if (status === 'authenticated') {
-      const user = session?.user as any;
+      const user = session?.user;
       if (user.role !== 'OWNER') {
         router.push('/dashboard');
         return;
@@ -49,16 +50,13 @@ export default function AccountingPage() {
   async function fetchData() {
     try {
       setLoading(true);
-      const res = await fetch(`/api/dashboard/accounting/profit?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`);
-      const json = await res.json();
-      if (json.success) {
-        setData(json.data);
-      } else {
-        throw new Error(json.error);
-      }
-    } catch (err: any) {
+      const json = await apiFetch<{ data: ProfitData }>(
+        `/api/dashboard/accounting/profit?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`
+      );
+      setData(json.data);
+    } catch (err) {
       console.error(err);
-      Swal.fire('Error', err.message || 'Gagal memuat data keuangan', 'error');
+      Swal.fire('Error', getErrorMessage(err, 'Gagal memuat data keuangan'), 'error');
     } finally {
       setLoading(false);
     }

@@ -21,6 +21,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { Role } from '@/generated/prisma';
 import ChangePinModal from './ChangePinModal';
+import { apiFetch, apiPost } from '@/lib/api-client';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -222,7 +223,7 @@ const menuItems: MenuItem[] = [
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { data: session, update } = useSession();
   const pathname = usePathname();
-  const user = session?.user as any;
+  const user = session?.user;
   const userRole = user?.role as Role | undefined;
 
   const activeOutletId = (user?.outletId as string | null | undefined) ?? null;
@@ -365,15 +366,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       setOutletsLoading(true);
 
       try {
-        const res = await fetch('/api/dashboard/outlets', { method: 'GET' });
-        const json = await res.json().catch(() => null);
-
-        if (!res.ok) {
-          throw new Error(json?.message || 'Gagal memuat daftar outlet');
-        }
+        const json = await apiFetch<{ data?: Array<{ id: string; name: string }> }>(
+          '/api/dashboard/outlets'
+        );
 
         const outlets: OwnedOutlet[] = Array.isArray(json?.data)
-          ? json.data.map((o: any) => ({ id: o.id, name: o.name }))
+          ? json.data.map((o) => ({ id: o.id, name: o.name }))
           : [];
 
         if (!cancelled) {
@@ -407,14 +405,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       // We don't need to validate outlet ownership for empty ID
       if (nextOutletId) {
         // Server-side validation that outlet belongs to OWNER
-        const validateRes = await fetch('/api/dashboard/outlet-context', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ outletId: nextOutletId }),
-        });
-        if (!validateRes.ok) {
-          throw new Error('Outlet tidak valid');
-        }
+        await apiPost('/api/dashboard/outlet-context', { outletId: nextOutletId });
       }
 
       // Update NextAuth session (JWT)

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import ContentHeader from "@/components/adminlte/ContentHeader";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import { apiFetch } from "@/lib/api-client";
 
 interface SubscriptionData {
   packageName: string;
@@ -41,11 +42,10 @@ export default function SubscriptionPage() {
 
   const fetchHistory = async () => {
     try {
-      const res = await fetch("/api/dashboard/subscription/history");
-      const json = await res.json();
-      if (json.success) {
-        setHistory(json.data);
-      }
+      const json = await apiFetch<{ data: PaymentHistory[] }>(
+        "/api/dashboard/subscription/history"
+      );
+      setHistory(json.data);
     } catch (error) {
       console.error("Failed to fetch history", error);
     } finally {
@@ -55,11 +55,10 @@ export default function SubscriptionPage() {
 
   const fetchSubscription = async () => {
     try {
-      const res = await fetch("/api/dashboard/subscription");
-      const json = await res.json();
-      if (json.success) {
-        setData(json.data);
-      }
+      const json = await apiFetch<{ data: SubscriptionData }>(
+        "/api/dashboard/subscription"
+      );
+      setData(json.data);
     } catch (error) {
       console.error("Failed to fetch subscription", error);
     } finally {

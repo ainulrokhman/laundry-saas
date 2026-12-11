@@ -1,5 +1,5 @@
 import { BaseService } from './BaseService';
-import { OrderRepository } from '@/repositories/OrderRepository';
+import { OrderStatsRepository } from '@/repositories/OrderStatsRepository';
 import { SessionUser } from '@/lib/session';
 import { ReportsResponseDTO, GlobalReportsResponseDTO } from '@/dto/ReportsDTO';
 import { Role } from '@/generated/prisma';
@@ -10,13 +10,13 @@ import { PackageFeature } from '@/constants/packageFeatures';
 import { ExpenseRepository } from '@/repositories/ExpenseRepository';
 
 export class ReportsService extends BaseService {
-    private orderRepository: OrderRepository;
+    private orderStatsRepository: OrderStatsRepository;
     private expenseRepository: ExpenseRepository;
     private packageFeatureService: PackageFeatureService;
 
     constructor() {
         super();
-        this.orderRepository = new OrderRepository();
+        this.orderStatsRepository = new OrderStatsRepository();
         this.expenseRepository = new ExpenseRepository();
         this.packageFeatureService = new PackageFeatureService();
     }
@@ -36,14 +36,14 @@ export class ReportsService extends BaseService {
         const hasPL = await this.packageFeatureService.hasFeature(outletId, PackageFeature.REPORT_SIMPLE_PL);
 
         // Get aggregated stats
-        const stats = await this.orderRepository.getStatsByDateRange(
+        const stats = await this.orderStatsRepository.getStatsByDateRange(
             outletId,
             startDate,
             endDate
         );
 
         // Get daily stats for charts
-        const dailyStats = await this.orderRepository.getDailyStats(
+        const dailyStats = await this.orderStatsRepository.getDailyStats(
             outletId,
             startDate,
             endDate
@@ -55,10 +55,10 @@ export class ReportsService extends BaseService {
             : 0;
 
         // Get payment method stats
-        const paymentMethods = await this.orderRepository.getPaymentMethodStats(outletId, startDate, endDate);
+        const paymentMethods = await this.orderStatsRepository.getPaymentMethodStats(outletId, startDate, endDate);
 
         // Get unpaid orders
-        const unpaidOrdersRaw = await this.orderRepository.getUnpaidOrders(outletId);
+        const unpaidOrdersRaw = await this.orderStatsRepository.getUnpaidOrders(outletId);
 
         const unpaidOrders = unpaidOrdersRaw.map(o => ({
             id: o.id,
@@ -150,12 +150,12 @@ export class ReportsService extends BaseService {
             revenueBreakdown,
             expenseBreakdown,
         ] = await Promise.all([
-            this.orderRepository.getGlobalStatsByDateRange(outletIds, startDate, endDate),
-            this.orderRepository.getGlobalDailyStats(outletIds, startDate, endDate),
+            this.orderStatsRepository.getGlobalStatsByDateRange(outletIds, startDate, endDate),
+            this.orderStatsRepository.getGlobalDailyStats(outletIds, startDate, endDate),
             this.expenseRepository.getGlobalTotalExpenses(outletIds, startDate, endDate),
-            this.orderRepository.getGlobalPaymentMethodStats(outletIds, startDate, endDate),
-            this.orderRepository.getGlobalUnpaidOrders(outletIds),
-            this.orderRepository.getPerOutletBreakdown(outletIds, startDate, endDate),
+            this.orderStatsRepository.getGlobalPaymentMethodStats(outletIds, startDate, endDate),
+            this.orderStatsRepository.getGlobalUnpaidOrders(outletIds),
+            this.orderStatsRepository.getPerOutletBreakdown(outletIds, startDate, endDate),
             this.expenseRepository.getPerOutletExpenseBreakdown(outletIds, startDate, endDate),
         ]);
 

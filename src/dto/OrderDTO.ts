@@ -32,8 +32,8 @@ export class OrderDTO {
    * Scrubs sensitive data and only includes necessary fields
    */
   static toResponse(order: OrderWithRelations) {
-    const paidAt = (order as any).paidAt as Date | null | undefined;
-    const paymentNote = (order as any).paymentNote as string | null | undefined;
+    const paidAt = order.paidAt;
+    const paymentNote = order.paymentNote;
 
     return {
       id: order.id,
@@ -45,7 +45,7 @@ export class OrderDTO {
       paymentNote: paymentNote || null,
       totalAmount: order.totalAmount,
       dpAmount: order.dpAmount || 0,
-      dpPaidAt: (order as any).dpPaidAt ? new Date((order as any).dpPaidAt).toISOString() : null,
+      dpPaidAt: order.dpPaidAt ? new Date(order.dpPaidAt).toISOString() : null,
       cashReceived: order.cashReceived || 0,
       customerName: order.customerName || null,
       customerPhone: order.customerPhone ? this.maskPhone(order.customerPhone) : null, // Mask phone for privacy

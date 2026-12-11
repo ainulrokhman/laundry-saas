@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod';
-import { withAuth } from '@/lib/proxy/route-proxy';
+import { withOwnerAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { ServiceDTO } from '@/dto/ServiceDTO';
 import { ServiceService } from '@/services/ServiceService';
@@ -38,7 +38,7 @@ const createServiceSchema = z
 /**
  * GET /api/dashboard/services
  */
-export const GET = withAuth(
+export const GET = withOwnerAuth(
   async (_request: Request, session: ExtendedSession) => {
     try {
       // Only OWNER can access services management
@@ -110,14 +110,14 @@ export const GET = withAuth(
       );
     }
   },
-  { roles: [Role.OWNER], requireOutlet: false }
+  { requireOutlet: false }
 );
 
 /**
  * POST /api/dashboard/services
  * Requires outlet context - cannot create in Global Mode
  */
-export const POST = withAuth(async (request: Request, session: ExtendedSession) => {
+export const POST = withOwnerAuth(async (request: Request, session: ExtendedSession) => {
   try {
     if (!session.outletId) {
       return Response.json({ success: false, error: 'Outlet context required' }, { status: 403 });
@@ -176,5 +176,5 @@ export const POST = withAuth(async (request: Request, session: ExtendedSession) 
       { status: 500 }
     );
   }
-}, { roles: [Role.OWNER], requireOutlet: true });
+});
 

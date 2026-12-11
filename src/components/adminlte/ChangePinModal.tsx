@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Swal from 'sweetalert2';
 import { ApiResponse } from '@/types';
+import { ApiError, apiPost } from '@/lib/api-client';
 // Import SweetAlert2 CSS
 import 'sweetalert2/dist/sweetalert2.min.css';
 
@@ -74,36 +75,17 @@ export default function ChangePinModal({ isOpen, onClose }: ChangePinModalProps)
         setLoading(true);
 
         try {
-            const response = await fetch('/api/dashboard/settings/change-pin', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    oldPin: oldPin.trim(),
-                    newPin: newPin.trim(),
-                }),
+            const data = await apiPost<ApiResponse>('/api/dashboard/settings/change-pin', {
+                oldPin: oldPin.trim(),
+                newPin: newPin.trim(),
             });
 
-            if (!response.ok) {
-                try {
-                    const errorData: ApiResponse = await response.json();
-                    showError(errorData.error || errorData.message || 'Gagal mengubah PIN');
-                } catch {
-                    showError(`Gagal mengubah PIN. Status: ${response.status}`);
-                }
-                return;
-            }
-
-            let data: ApiResponse;
-            try {
-                data = await response.json();
-            } catch (parseError) {
+            if (!data) {
                 showError('Gagal memproses respons dari server.');
                 return;
             }
 
-            if (data && data.success === true) {
+            if (data.success === true) {
                 await showSuccess(data.message || 'PIN berhasil diubah');
                 // Clear form and close modal
                 setOldPin('');
@@ -114,8 +96,17 @@ export default function ChangePinModal({ isOpen, onClose }: ChangePinModalProps)
                 showError(data?.error || data?.message || 'Gagal mengubah PIN');
             }
         } catch (err) {
-            console.error('Change PIN error:', err);
-            showError('Gagal mengubah PIN. Silakan coba lagi.');
+            if (err instanceof ApiError) {
+                // Pesan server bila ada; tanpa pesan, tampilkan status seperti sebelumnya
+                showError(
+                    err.message.startsWith('Permintaan gagal')
+                        ? `Gagal mengubah PIN. Status: ${err.status}`
+                        : err.message
+                );
+            } else {
+                console.error('Change PIN error:', err);
+                showError('Gagal mengubah PIN. Silakan coba lagi.');
+            }
         } finally {
             setLoading(false);
         }

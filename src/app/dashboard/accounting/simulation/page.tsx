@@ -8,8 +8,9 @@
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, getErrorMessage } from '@/lib/utils';
 import Swal from 'sweetalert2';
+import { apiDelete, apiFetch, apiPost } from '@/lib/api-client';
 
 type SimulationItem = {
   id?: string;
@@ -67,14 +68,13 @@ export default function SimulationPage() {
   async function fetchData() {
     try {
       setLoading(true);
-      const [simRes, svcRes] = await Promise.all([
-        fetch('/api/dashboard/accounting/simulations'),
-        fetch('/api/dashboard/services'),
+      const [simResult, svcResult] = await Promise.allSettled([
+        apiFetch<{ data: Simulation[] }>('/api/dashboard/accounting/simulations'),
+        apiFetch<{ data: Service[] }>('/api/dashboard/services'),
       ]);
-      const [simJson, svcJson] = await Promise.all([simRes.json(), svcRes.json()]);
-      
-      if (simJson.success) setSimulations(simJson.data);
-      if (svcJson.success) setServices(svcJson.data);
+
+      if (simResult.status === 'fulfilled') setSimulations(simResult.value.data);
+      if (svcResult.status === 'fulfilled') setServices(svcResult.value.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -127,25 +127,16 @@ export default function SimulationPage() {
     }));
 
     try {
-      const res = await fetch('/api/dashboard/accounting/simulations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...newSim,
-          items: itemsPayload
-        }),
+      await apiPost('/api/dashboard/accounting/simulations', {
+        ...newSim,
+        items: itemsPayload
       });
-      const json = await res.json();
-      if (json.success) {
-        Swal.fire('Berhasil', 'Simulasi disimpan', 'success');
-        setShowModal(false);
-        setNewSim({ name: '', description: '', items: [{ name: '', cost: 0, usage: 0, subtotal: 0 }] });
-        fetchData();
-      } else {
-        throw new Error(json.message || json.error);
-      }
-    } catch (err: any) {
-      Swal.fire('Error', err.message, 'error');
+      Swal.fire('Berhasil', 'Simulasi disimpan', 'success');
+      setShowModal(false);
+      setNewSim({ name: '', description: '', items: [{ name: '', cost: 0, usage: 0, subtotal: 0 }] });
+      fetchData();
+    } catch (err) {
+      Swal.fire('Error', getErrorMessage(err), 'error');
     }
   }
 
@@ -162,19 +153,10 @@ export default function SimulationPage() {
 
     if (serviceId) {
       try {
-        const res = await fetch(`/api/dashboard/accounting/simulations/${simId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ serviceId }),
-        });
-        const json = await res.json();
-        if (json.success) {
-          Swal.fire('Berhasil', 'HPP layanan diperbarui', 'success');
-        } else {
-          throw new Error(json.error);
-        }
-      } catch (err: any) {
-        Swal.fire('Error', err.message, 'error');
+        await apiPost(`/api/dashboard/accounting/simulations/${simId}`, { serviceId });
+        Swal.fire('Berhasil', 'HPP layanan diperbarui', 'success');
+      } catch (err) {
+        Swal.fire('Error', getErrorMessage(err), 'error');
       }
     }
   }
@@ -187,7 +169,8 @@ export default function SimulationPage() {
       showCancelButton: true,
     });
     if (res.isConfirmed) {
-      await fetch(`/api/dashboard/accounting/simulations/${id}`, { method: 'DELETE' });
+      // Seperti aslinya: hasil hapus tidak diperiksa, daftar selalu dimuat ulang.
+      await apiDelete(`/api/dashboard/accounting/simulations/${id}`).catch(() => null);
       fetchData();
     }
   }

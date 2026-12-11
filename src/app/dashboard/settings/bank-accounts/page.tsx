@@ -15,6 +15,7 @@ import { formatDateTime } from '@/lib/utils';
 import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
+import { ApiError, apiDelete, apiFetch, apiPatch } from '@/lib/api-client';
 
 interface BankAccount {
   id: string;
@@ -57,7 +58,7 @@ export default function BankAccountsPage() {
     }
 
     if (status === 'authenticated' && session) {
-      const user = session.user as any;
+      const user = session.user;
       // Only OWNER can access bank account management
       if (user?.role !== 'OWNER') {
         router.push('/dashboard');
@@ -139,12 +140,9 @@ export default function BankAccountsPage() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch('/api/dashboard/settings/bank-accounts');
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to fetch bank accounts');
-      }
+      const data = await apiFetch<{ data: BankAccount[]; isGlobalMode?: boolean }>(
+        '/api/dashboard/settings/bank-accounts'
+      );
 
       setBankAccounts(data.data);
       setIsGlobalMode(data.isGlobalMode || false);
@@ -221,25 +219,19 @@ export default function BankAccountsPage() {
         : '/api/dashboard/settings/bank-accounts';
       const method = editingBankAccount ? 'PUT' : 'POST';
 
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
+      try {
+        await apiFetch(url, { method, body: formData });
+      } catch (err) {
         // Handle validation errors from backend
-        if (data.errors && Array.isArray(data.errors)) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const fieldErrors: { bankName?: string; accountName?: string; accountNumber?: string } = {};
-          data.errors.forEach((err: { field: string; message: string }) => {
-            if (err.field === 'bankName') {
-              fieldErrors.bankName = err.message;
-            } else if (err.field === 'accountName') {
-              fieldErrors.accountName = err.message;
-            } else if (err.field === 'accountNumber') {
-              fieldErrors.accountNumber = err.message;
+          err.errors.forEach((fieldError) => {
+            if (fieldError.field === 'bankName') {
+              fieldErrors.bankName = fieldError.message;
+            } else if (fieldError.field === 'accountName') {
+              fieldErrors.accountName = fieldError.message;
+            } else if (fieldError.field === 'accountNumber') {
+              fieldErrors.accountNumber = fieldError.message;
             }
           });
           
@@ -255,8 +247,8 @@ export default function BankAccountsPage() {
             return;
           }
         }
-        
-        throw new Error(data.error || data.message || 'Failed to save bank account');
+
+        throw err;
       }
 
       // Success - close modal and refresh list
@@ -310,15 +302,7 @@ export default function BankAccountsPage() {
     }
 
     try {
-      const response = await fetch(`/api/dashboard/settings/bank-accounts/${id}`, {
-        method: 'DELETE',
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to delete bank account');
-      }
+      await apiDelete(`/api/dashboard/settings/bank-accounts/${id}`);
 
       await fetchBankAccounts();
       
@@ -346,16 +330,7 @@ export default function BankAccountsPage() {
 
   const handleToggleActive = async (bankAccount: BankAccount) => {
     try {
-      const response = await fetch(`/api/dashboard/settings/bank-accounts/${bankAccount.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to update bank account');
-      }
+      await apiPatch(`/api/dashboard/settings/bank-accounts/${bankAccount.id}`);
 
       await fetchBankAccounts();
       

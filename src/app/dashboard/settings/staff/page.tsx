@@ -14,6 +14,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { formatDateTime } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
+import { ApiError, apiFetch, apiPut } from '@/lib/api-client';
 
 type Staff = {
   id: string;
@@ -32,7 +33,7 @@ export default function StaffManagementPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const userRole = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -87,11 +88,8 @@ export default function StaffManagementPage() {
 
   async function fetchOutlets() {
     try {
-      const res = await fetch('/api/dashboard/outlets');
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setOutlets(json.data);
-      }
+      const json = await apiFetch<{ data: typeof outlets }>('/api/dashboard/outlets');
+      setOutlets(json.data);
     } catch (e) {
       console.error('Failed to fetch outlets:', e);
     }
@@ -101,12 +99,9 @@ export default function StaffManagementPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/dashboard/settings/staff', { method: 'GET' });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memuat daftar staff');
-      }
+      const json = await apiFetch<{ data?: Staff[]; isGlobalMode?: boolean }>(
+        '/api/dashboard/settings/staff'
+      );
 
       const list: Staff[] = Array.isArray(json.data) ? json.data : [];
       setStaff(list.filter((u) => u.role === 'STAFF'));
@@ -211,20 +206,15 @@ export default function StaffManagementPage() {
         payload.outletId = formData.outletId;
       }
 
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        if (Array.isArray(json?.errors)) {
+      try {
+        await apiFetch(url, { method, body: payload });
+      } catch (err) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const fe: { name?: string; phone?: string; pin?: string } = {};
-          for (const err of json.errors) {
-            if (!err?.field || !err?.message) continue;
-            const field = String(err.field);
-            const msg = String(err.message);
+          for (const fieldError of err.errors) {
+            if (!fieldError?.field || !fieldError?.message) continue;
+            const field = String(fieldError.field);
+            const msg = String(fieldError.message);
             if (field === 'name') fe.name = msg;
             if (field === 'phone') fe.phone = msg;
             if (field === 'pin') fe.pin = msg;
@@ -235,7 +225,7 @@ export default function StaffManagementPage() {
             return;
           }
         }
-        throw new Error(json?.message || json?.error || 'Gagal menyimpan staff');
+        throw err;
       }
 
       closeModal();
@@ -282,15 +272,9 @@ export default function StaffManagementPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/dashboard/settings/staff/${target.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !target.isActive }),
+      await apiPut(`/api/dashboard/settings/staff/${target.id}`, {
+        isActive: !target.isActive,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memperbarui status staff');
-      }
 
       await fetchStaff();
 

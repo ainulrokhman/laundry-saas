@@ -18,13 +18,13 @@ const findAllMock = vi.hoisted(() =>
 );
 
 vi.mock('@/repositories/UserRepository', () => ({
-  UserRepository: vi.fn().mockImplementation(() => ({
-    findAll: findAllMock,
-    findById: vi.fn(),
-    findByPhone: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-  })),
+  UserRepository: class {
+    findAll = findAllMock;
+    findById = vi.fn();
+    findByPhone = vi.fn();
+    create = vi.fn();
+    update = vi.fn();
+  },
 }));
 
 function makeSession(params: { userId: string; role: Role; outletId: string | null }) {

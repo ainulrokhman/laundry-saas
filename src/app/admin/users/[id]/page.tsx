@@ -14,6 +14,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { Role } from '@/generated/prisma';
 import { formatDateTime } from '@/lib/utils';
+import { apiFetch, apiPost, apiPut } from '@/lib/api-client';
 
 type OutletLite = { id: string; name: string; slug: string };
 type UserDetail = {
@@ -36,7 +37,7 @@ export default function AdminUserDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
 
-  const userRole = (session?.user as any)?.role as Role | undefined;
+  const userRole = session?.user?.role;
 
   const [user, setUser] = useState<UserDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,9 +63,7 @@ export default function AdminUserDetailPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/admin/users/${id}`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal memuat user');
+      const json = await apiFetch<{ data: UserDetail }>(`/api/admin/users/${id}`);
       setUser(json.data);
     } catch (e) {
       console.error('Fetch user error:', e);
@@ -89,9 +88,9 @@ export default function AdminUserDetailPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/admin/users/${user.id}/reset-pin`, { method: 'POST' });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal reset PIN');
+      const json = await apiPost<{ message?: string; tempPin?: string; waError?: string }>(
+        `/api/admin/users/${user.id}/reset-pin`
+      );
 
       const extra =
         json.tempPin ? `PIN baru (dev): ${json.tempPin}\n${json.waError ? `WA error: ${json.waError}` : ''}` : '';
@@ -135,13 +134,9 @@ export default function AdminUserDetailPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/admin/users/${user.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !user.isActive }),
+      const json = await apiPut<{ message?: string }>(`/api/admin/users/${user.id}`, {
+        isActive: !user.isActive,
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal update status');
       await fetchUser();
       await Swal.fire({
         icon: 'success',

@@ -9,6 +9,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Swal from 'sweetalert2';
+import { ApiError, apiFetch, apiPut } from '@/lib/api-client';
 
 interface SubscriptionItem {
     userId: string;
@@ -53,19 +54,17 @@ export default function AdminSubscriptionsPage() {
     const fetchData = async () => {
         try {
             setLoading(true);
-            const [subsRes, statsRes] = await Promise.all([
-                fetch('/api/admin/subscriptions'),
-                fetch('/api/admin/subscriptions/stats'),
+            const [subsResult, statsResult] = await Promise.allSettled([
+                apiFetch<{ data: SubscriptionItem[] }>('/api/admin/subscriptions'),
+                apiFetch<{ data: Stats }>('/api/admin/subscriptions/stats'),
             ]);
 
-            if (subsRes.ok) {
-                const json = await subsRes.json();
-                setSubscriptions(json.data);
+            if (subsResult.status === 'fulfilled') {
+                setSubscriptions(subsResult.value.data);
             }
 
-            if (statsRes.ok) {
-                const json = await statsRes.json();
-                setStats(json.data);
+            if (statsResult.status === 'fulfilled') {
+                setStats(statsResult.value.data);
             }
         } catch (error) {
             console.error('Failed to fetch data:', error);
@@ -77,11 +76,8 @@ export default function AdminSubscriptionsPage() {
     const fetchPackages = async () => {
         try {
             // Reusing existing API (even if intended for package management page)
-            const res = await fetch('/api/admin/packages');
-            if (res.ok) {
-                const data = await res.json();
-                setPackages(data);
-            }
+            const data = await apiFetch<any[]>('/api/admin/packages');
+            setPackages(data);
         } catch (error) {
             console.error('Failed to fetch packages:', error);
         }
@@ -109,42 +105,30 @@ export default function AdminSubscriptionsPage() {
             return;
         }
 
-        console.log('Submitting update:', { userId: selectedUser.userId, ...updateForm });
 
         setUpdating(true);
         try {
-            const res = await fetch(`/api/admin/subscriptions/${selectedUser.userId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    packageId: updateForm.packageId,
-                    expiresAt: updateForm.expiresAt || null,
-                }),
+            await apiPut(`/api/admin/subscriptions/${selectedUser.userId}`, {
+                packageId: updateForm.packageId,
+                expiresAt: updateForm.expiresAt || null,
             });
 
-            const json = await res.json();
-
-            if (res.ok) {
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Success',
-                    text: 'Subscription updated successfully',
-                });
-                setShowModal(false);
-                fetchData();
-            } else {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Error',
-                    text: json.error || 'Failed to update subscription',
-                });
-            }
+            Swal.fire({
+                icon: 'success',
+                title: 'Success',
+                text: 'Subscription updated successfully',
+            });
+            setShowModal(false);
+            fetchData();
         } catch (error) {
             console.error('Update error:', error);
             Swal.fire({
                 icon: 'error',
                 title: 'Error',
-                text: 'Failed to update subscription',
+                text:
+                    error instanceof ApiError
+                        ? error.message
+                        : 'Failed to update subscription',
             });
         } finally {
             setUpdating(false);

@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { PackageManagementService } from '@/services/admin/PackageManagementService';
+import { getErrorMessage } from '@/lib/utils';
 
 export const PATCH = withAdminAuth(async (req, session, context: { params: { id: string } }) => {
     try {
@@ -15,10 +16,10 @@ export const PATCH = withAdminAuth(async (req, session, context: { params: { id:
         const pkg = await service.togglePackageStatus(params.id);
 
         return NextResponse.json(pkg);
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error toggling package status:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to toggle package status' },
+            { error: getErrorMessage(error, 'Failed to toggle package status') },
             { status: 500 }
         );
     }

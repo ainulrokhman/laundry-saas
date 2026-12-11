@@ -9,6 +9,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { formatDateTime } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
+import { apiDelete, apiFetch } from '@/lib/api-client';
 
 type Customer = {
     id: string;
@@ -41,7 +42,7 @@ export default function CustomersPage() {
     const { data: session, status } = useSession();
     const router = useRouter();
 
-    const user = session?.user as any;
+    const user = session?.user;
     const role = user?.role as string | undefined;
 
     const [loading, setLoading] = useState(true);
@@ -108,12 +109,9 @@ export default function CustomersPage() {
         async function fetchCustomers() {
             try {
                 setLoading(true);
-                const res = await fetch(`/api/dashboard/customers?${queryString}`);
-                const json = (await res.json().catch(() => null)) as ApiListResponse | null;
-
-                if (!res.ok || !json?.success) {
-                    throw new Error(json?.message || json?.error || 'Gagal memuat data pelanggan');
-                }
+                const json = await apiFetch<ApiListResponse>(
+                    `/api/dashboard/customers?${queryString}`
+                );
 
                 setItems(json.data || []);
                 setIsGlobalMode(json.isGlobalMode || false);
@@ -162,12 +160,7 @@ export default function CustomersPage() {
         if (!result.isConfirmed) return;
 
         try {
-            const res = await fetch(`/api/dashboard/customers/${id}`, { method: 'DELETE' });
-            const json = await res.json().catch(() => null);
-
-            if (!res.ok || !json?.success) {
-                throw new Error(json?.message || json?.error || 'Gagal menghapus pelanggan');
-            }
+            await apiDelete(`/api/dashboard/customers/${id}`);
 
             await Swal.fire('Berhasil', 'Pelanggan berhasil dihapus', 'success');
             setRefreshKey((k) => k + 1);
@@ -185,16 +178,7 @@ export default function CustomersPage() {
                 : '/api/dashboard/customers';
             const method = editingItem ? 'PUT' : 'POST';
 
-            const res = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData),
-            });
-            const json = await res.json().catch(() => null);
-
-            if (!res.ok || !json?.success) {
-                throw new Error(json?.message || json?.error || 'Gagal menyimpan data');
-            }
+            await apiFetch(url, { method, body: formData });
 
             await Swal.fire('Berhasil', 'Data pelanggan berhasil disimpan', 'success');
             setShowModal(false);

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { formatCurrency } from '@/lib/utils';
+import { apiFetch } from '@/lib/api-client';
 
 type TrackResult = {
   trackingCode: string;
@@ -106,14 +107,10 @@ export function TrackOrderInline(props: { slug: string }) {
     setResult(null);
 
     try {
-      const res = await fetch(`/api/public/outlet/${encodeURIComponent(props.slug)}/track/${encodeURIComponent(normalized)}`, {
-        method: 'GET',
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || 'Gagal melacak order.');
-      }
-      setResult(json.data as TrackResult);
+      const json = await apiFetch<{ data: TrackResult }>(
+        `/api/public/outlet/${encodeURIComponent(props.slug)}/track/${encodeURIComponent(normalized)}`
+      );
+      setResult(json.data);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal melacak order.');
     } finally {

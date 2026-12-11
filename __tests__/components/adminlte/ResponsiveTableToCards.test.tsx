@@ -21,7 +21,7 @@ describe('ResponsiveTableToCards', () => {
         renderMobileCard={(item) => <span>{item.name}</span>}
       />
     );
-    expect(screen.getByText('Tidak ada data.')).toBeInTheDocument();
+    expect(screen.getAllByText('Tidak ada data.')).toHaveLength(2);
   });
 
   it('renders custom empty state when provided', () => {
@@ -33,7 +33,7 @@ describe('ResponsiveTableToCards', () => {
         emptyState={<p>No items yet</p>}
       />
     );
-    expect(screen.getByText('No items yet')).toBeInTheDocument();
+    expect(screen.getAllByText('No items yet')).toHaveLength(2);
   });
 
   it('renders table headers and item data when items provided', () => {
@@ -49,8 +49,9 @@ describe('ResponsiveTableToCards', () => {
         getRowKey={(item) => item.id}
       />
     );
-    expect(screen.getByText('Alpha')).toBeInTheDocument();
-    expect(screen.getByText('Beta')).toBeInTheDocument();
+    // Nama item tampil di kartu mobile dan tabel desktop
+    expect(screen.getAllByText('Alpha')).toHaveLength(2);
+    expect(screen.getAllByText('Beta')).toHaveLength(2);
     expect(screen.getByText('ID')).toBeInTheDocument();
     expect(screen.getByText('Name')).toBeInTheDocument();
   });

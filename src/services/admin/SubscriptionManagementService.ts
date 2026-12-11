@@ -300,7 +300,6 @@ export class SubscriptionManagementService {
         packageId: string,
         expiresAt: Date | null
     ) {
-        console.log(`Updating subscription for user ${userId}, package ${packageId}, expires ${expiresAt}`);
 
         if (!userId || !packageId) {
             throw new Error('User ID and Package ID are required');

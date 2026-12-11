@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import Swal from 'sweetalert2';
-import { ApiResponse } from '@/types';
+import { apiFetch } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/utils';
 
 interface Outlet {
     id: string;
@@ -36,11 +37,8 @@ export default function OutreachSettingsPage() {
 
     const fetchOutlets = async () => {
         try {
-            const res = await fetch('/api/dashboard/outlets');
-            const json = await res.json();
-            if (json.success) {
-                setOutlets(json.data);
-            }
+            const json = await apiFetch<{ data: Outlet[] }>('/api/dashboard/outlets');
+            setOutlets(json.data);
         } catch (error) {
             console.error('Failed to fetch outlets', error);
         } finally {
@@ -59,24 +57,22 @@ export default function OutreachSettingsPage() {
 
             const method = editingId ? 'PUT' : 'POST';
 
-            const res = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData)
+            await apiFetch(url, { method, body: formData }).catch((error) => {
+                throw new Error(
+                    error instanceof Error && error.message && !error.message.startsWith('Permintaan gagal')
+                        ? error.message
+                        : editingId
+                          ? 'Gagal memperbarui outlet'
+                          : 'Gagal membuat outlet'
+                );
             });
-
-            const json = await res.json();
-
-            if (!res.ok) {
-                throw new Error(json.error || (editingId ? 'Gagal memperbarui outlet' : 'Gagal membuat outlet'));
-            }
 
             Swal.fire('Berhasil', editingId ? 'Outlet berhasil diperbarui' : 'Outlet berhasil dibuat', 'success');
             setShowModal(false);
             resetForm();
             fetchOutlets();
-        } catch (error: any) {
-            Swal.fire('Gagal', error.message, 'error');
+        } catch (error) {
+            Swal.fire('Gagal', getErrorMessage(error), 'error');
         } finally {
             setSubmitting(false);
         }

@@ -11,6 +11,7 @@ import { ExtendedSession } from '@/lib/auth';
 import { Role } from '@/generated/prisma';
 import { prisma } from '@/lib/prisma';
 import { SubscriptionPaymentService } from '@/services/dashboard/SubscriptionPaymentService';
+import { getErrorMessage } from '@/lib/utils';
 
 const subscriptionService = new SubscriptionPaymentService();
 
@@ -29,10 +30,10 @@ export const GET = withAuth(async (request: Request, session: ExtendedSession) =
             success: true,
             data: subscription,
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching subscription status:', error);
 
-        if (error.message === 'Outlet not found') {
+        if (getErrorMessage(error, '') === 'Outlet not found') {
             return NextResponse.json(
                 { error: 'Outlet not found' },
                 { status: 404 }

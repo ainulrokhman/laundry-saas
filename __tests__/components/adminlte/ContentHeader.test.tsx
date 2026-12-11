@@ -22,7 +22,8 @@ describe('ContentHeader', () => {
       />
     );
     expect(screen.getByText('Home')).toBeInTheDocument();
-    expect(screen.getByText('Orders')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Orders' })).toBeInTheDocument();
+    expect(screen.getAllByText('Orders')).toHaveLength(2);
     const link = screen.getByRole('link', { name: 'Home' });
     expect(link).toHaveAttribute('href', '/');
   });

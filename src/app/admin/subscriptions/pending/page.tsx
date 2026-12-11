@@ -7,6 +7,8 @@
  */
 
 import { useState, useEffect } from 'react';
+import { ApiError, apiFetch, apiPost } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/utils';
 
 interface PendingPayment {
     id: string;
@@ -40,11 +42,10 @@ export default function PendingPaymentsPage() {
     const fetchPayments = async () => {
         try {
             setLoading(true);
-            const res = await fetch('/api/admin/subscriptions/pending');
-            if (res.ok) {
-                const json = await res.json();
-                setPayments(json.data);
-            }
+            const json = await apiFetch<{ data: PendingPayment[] }>(
+                '/api/admin/subscriptions/pending'
+            );
+            setPayments(json.data);
         } catch (error) {
             console.error('Failed to fetch payments:', error);
         } finally {
@@ -57,26 +58,17 @@ export default function PendingPaymentsPage() {
 
         try {
             setProcessing(true);
-            const res = await fetch('/api/admin/subscriptions/approve', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    transactionId: selectedPayment.id,
-                    durationDays: parseInt(durationDays),
-                }),
+            await apiPost('/api/admin/subscriptions/approve', {
+                transactionId: selectedPayment.id,
+                durationDays: parseInt(durationDays),
             });
 
-            if (res.ok) {
-                alert('Payment approved successfully!');
-                setShowApproveModal(false);
-                setSelectedPayment(null);
-                fetchPayments();
-            } else {
-                const error = await res.json();
-                alert(`Failed: ${error.error}`);
-            }
-        } catch (error: any) {
-            alert(`Error: ${error.message}`);
+            alert('Payment approved successfully!');
+            setShowApproveModal(false);
+            setSelectedPayment(null);
+            fetchPayments();
+        } catch (error) {
+            alert(error instanceof ApiError ? `Failed: ${getErrorMessage(error)}` : `Error: ${getErrorMessage(error)}`);
         } finally {
             setProcessing(false);
         }
@@ -87,27 +79,18 @@ export default function PendingPaymentsPage() {
 
         try {
             setProcessing(true);
-            const res = await fetch('/api/admin/subscriptions/reject', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    transactionId: selectedPayment.id,
-                    reason: rejectReason,
-                }),
+            await apiPost('/api/admin/subscriptions/reject', {
+                transactionId: selectedPayment.id,
+                reason: rejectReason,
             });
 
-            if (res.ok) {
-                alert('Payment rejected');
-                setShowRejectModal(false);
-                setSelectedPayment(null);
-                setRejectReason('');
-                fetchPayments();
-            } else {
-                const error = await res.json();
-                alert(`Failed: ${error.error}`);
-            }
-        } catch (error: any) {
-            alert(`Error: ${error.message}`);
+            alert('Payment rejected');
+            setShowRejectModal(false);
+            setSelectedPayment(null);
+            setRejectReason('');
+            fetchPayments();
+        } catch (error) {
+            alert(error instanceof ApiError ? `Failed: ${getErrorMessage(error)}` : `Error: ${getErrorMessage(error)}`);
         } finally {
             setProcessing(false);
         }

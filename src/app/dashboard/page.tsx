@@ -49,7 +49,7 @@ export default function DashboardPage() {
     }
 
     if (status === "authenticated" && session) {
-      const user = session.user as any;
+      const user = session.user;
       // Redirect SUPERADMIN to admin panel (they don't have outletId)
       if (user?.role === "SUPERADMIN") {
         router.push("/admin");

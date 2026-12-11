@@ -14,6 +14,7 @@ const RevenueChart = dynamic(
 import { formatDateTime } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
 import { Role } from '@/generated/prisma';
+import { apiFetch } from '@/lib/api-client';
 
 type ReportMode = 'single' | 'global';
 type ReportData = ReportsResponseDTO | GlobalReportsResponseDTO;
@@ -34,7 +35,7 @@ export default function ReportsPage() {
     });
     const [activeTab, setActiveTab] = useState<'summary' | 'payment-methods' | 'receivables' | 'outlets'>('summary');
 
-    const user = session?.user as any;
+    const user = session?.user;
     const isOwner = user?.role === Role.OWNER;
     const hasActiveOutlet = !!user?.outletId;
 
@@ -54,13 +55,7 @@ export default function ReportsPage() {
                 url += `&startDate=${customRange.start}&endDate=${customRange.end}`;
             }
 
-            const res = await fetch(url, { cache: 'no-store' });
-            if (!res.ok) {
-                const errData = await res.json().catch(() => ({}));
-                throw new Error(errData.error || 'Gagal mengambil data laporan');
-            }
-
-            const jsonData = await res.json();
+            const jsonData = await apiFetch<ReportData>(url, { cache: 'no-store' });
             setData(jsonData);
         } catch (error) {
             console.error(error);

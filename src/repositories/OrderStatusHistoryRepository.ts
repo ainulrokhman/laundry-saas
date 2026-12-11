@@ -29,12 +29,13 @@ export class OrderStatusHistoryRepository extends BaseRepository {
       fromStatus: OrderStatus;
       toStatus: OrderStatus;
       changedByUserId: string | null;
-    }
+    },
+    tx?: Prisma.TransactionClient
   ) {
     this.ensureOutletId(outletId, 'OrderStatusHistory');
 
     // Safety: service wajib memastikan order milik outletId yang benar sebelum memanggil ini.
-    return prisma.orderStatusHistory.create({
+    return (tx || prisma).orderStatusHistory.create({
       data: {
         order: { connect: { id: input.orderId } },
         fromStatus: input.fromStatus,

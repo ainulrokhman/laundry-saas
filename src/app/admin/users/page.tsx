@@ -18,6 +18,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { Role } from '@/generated/prisma';
 import { formatDateTime } from '@/lib/utils';
+import { ApiError, apiFetch, apiPost, apiPut } from '@/lib/api-client';
 
 type OutletOption = {
   id: string;
@@ -96,7 +97,7 @@ export default function AdminUsersPage() {
     sendPinViaWhatsApp: true,
   });
 
-  const userRole = (session?.user as any)?.role as Role | undefined;
+  const userRole = session?.user?.role;
 
   const canLoad = status === 'authenticated' && userRole === Role.SUPERADMIN;
 
@@ -141,9 +142,7 @@ export default function AdminUsersPage() {
 
   const fetchOutlets = async () => {
     try {
-      const res = await fetch('/api/admin/outlets');
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Gagal memuat outlet');
+      const json = await apiFetch<{ data?: OutletOption[] }>('/api/admin/outlets');
       setOutlets(json.data || []);
     } catch (e) {
       console.error('Fetch outlets error:', e);
@@ -157,9 +156,9 @@ export default function AdminUsersPage() {
       setLoading(true);
       setError(null);
       const qs = buildUserQuery(page);
-      const res = await fetch(`/api/admin/users?${qs}`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || json.message || 'Gagal memuat users');
+      const json = await apiFetch<{ data?: UserRow[]; pagination?: Pagination }>(
+        `/api/admin/users?${qs}`
+      );
 
       setUsers(json.data || []);
       if (json.pagination) setPagination(json.pagination);
@@ -248,17 +247,14 @@ export default function AdminUsersPage() {
 
       if (!isEdit) payload.sendPinViaWhatsApp = formData.sendPinViaWhatsApp;
 
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
+      let json: { message?: string; tempPin?: string; waError?: string };
+      try {
+        json = await apiFetch(url, { method, body: payload });
+      } catch (err) {
         // map field errors jika ada
-        if (json.errors && Array.isArray(json.errors)) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const next: typeof fieldErrors = {};
-          json.errors.forEach((er: { field: string; message: string }) => {
+          err.errors.forEach((er) => {
             if (er.field === 'phone') next.phone = er.message;
             if (er.field === 'name') next.name = er.message;
             if (er.field === 'role') next.role = er.message;
@@ -266,7 +262,7 @@ export default function AdminUsersPage() {
           });
           if (Object.keys(next).length > 0) setFieldErrors(next);
         }
-        throw new Error(json.message || json.error || 'Gagal menyimpan user');
+        throw err;
       }
 
       closeModal();
@@ -317,9 +313,9 @@ export default function AdminUsersPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/admin/users/${u.id}/reset-pin`, { method: 'POST' });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal reset PIN');
+      const json = await apiPost<{ message?: string; tempPin?: string; waError?: string }>(
+        `/api/admin/users/${u.id}/reset-pin`
+      );
 
       const extra =
         json.tempPin ? `PIN baru (dev): ${json.tempPin}\n${json.waError ? `WA error: ${json.waError}` : ''}` : '';
@@ -362,13 +358,9 @@ export default function AdminUsersPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/admin/users/${u.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !u.isActive }),
+      const json = await apiPut<{ message?: string }>(`/api/admin/users/${u.id}`, {
+        isActive: !u.isActive,
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.message || json.error || 'Gagal update status');
 
       await fetchUsers(pagination.page);
 

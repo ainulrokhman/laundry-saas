@@ -9,6 +9,7 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { formatDateTime } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
+import { apiDelete, apiFetch, apiPost } from '@/lib/api-client';
 
 type Expense = {
     id: string;
@@ -25,7 +26,7 @@ export default function ExpensesPage() {
     const { data: session, status } = useSession();
     const router = useRouter();
 
-    const user = session?.user as any;
+    const user = session?.user;
     const role = user?.role as string | undefined;
 
     const [loading, setLoading] = useState(true);
@@ -85,18 +86,18 @@ export default function ExpensesPage() {
         async function fetchExpenses() {
             try {
                 setLoading(true);
-                const res = await fetch(`/api/dashboard/expenses?${queryString}`);
-                const json = await res.json().catch(() => null);
-
-                // Note: The API returns { total, expenses, ... } directly based on repository
-                // It doesn't seem to wrap in { success: true, data: ... } based on my implementation of route.ts
-                // Let's check route.ts again. 
-                // Route.ts returns: return Response.json(result); where result is from repo.findAll
-                // Repo.findAll returns: { total, expenses, page, limit, totalPages }
-
-                if (!res.ok) {
+                // API mengembalikan { total, expenses, page, limit, totalPages } langsung,
+                // tanpa amplop { success, data }.
+                const json = await apiFetch<{
+                    expenses?: Expense[];
+                    isGlobalMode?: boolean;
+                    total?: number;
+                    page?: number;
+                    limit?: number;
+                    totalPages?: number;
+                }>(`/api/dashboard/expenses?${queryString}`).catch(() => {
                     throw new Error('Gagal memuat data pengeluaran');
-                }
+                });
 
                 setItems(json.expenses || []);
                 setIsGlobalMode(json.isGlobalMode || false);
@@ -141,11 +142,9 @@ export default function ExpensesPage() {
         if (!result.isConfirmed) return;
 
         try {
-            const res = await fetch(`/api/dashboard/expenses/${id}`, { method: 'DELETE' });
-
-            if (!res.ok) {
+            await apiDelete(`/api/dashboard/expenses/${id}`).catch(() => {
                 throw new Error('Gagal menghapus data');
-            }
+            });
 
             await Swal.fire('Berhasil', 'Data berhasil dihapus', 'success');
             setRefreshKey((k) => k + 1);
@@ -165,15 +164,9 @@ export default function ExpensesPage() {
                 date: new Date(formData.date).toISOString(),
             };
 
-            const res = await fetch('/api/dashboard/expenses', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-
-            if (!res.ok) {
+            await apiPost('/api/dashboard/expenses', payload).catch(() => {
                 throw new Error('Gagal menyimpan data');
-            }
+            });
 
             await Swal.fire('Berhasil', 'Data pengeluaran berhasil disimpan', 'success');
             setShowModal(false);

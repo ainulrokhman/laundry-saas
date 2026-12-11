@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { withOwnerAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { SubscriptionPaymentService } from '@/services/dashboard/SubscriptionPaymentService';
+import { getErrorMessage } from '@/lib/utils';
 
 const requestSchema = z.object({
     amount: z.number().positive(),
@@ -45,7 +46,7 @@ export const POST = withOwnerAuth(async (request: Request, session: ExtendedSess
                 message: 'Payment proof uploaded successfully. Awaiting admin verification.',
             },
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error uploading payment proof:', error);
 
         if (error instanceof z.ZodError) {
@@ -55,7 +56,7 @@ export const POST = withOwnerAuth(async (request: Request, session: ExtendedSess
             );
         }
 
-        if (error.message === 'Bank account not found') {
+        if (getErrorMessage(error, '') === 'Bank account not found') {
             return NextResponse.json(
                 { error: 'Bank account not found' },
                 { status: 404 }

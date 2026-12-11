@@ -133,3 +133,8 @@ export function generateSlug(text: string): string {
     .replace(/-+/g, '-') // Replace multiple hyphens with single hyphen
     .replace(/^-+|-+$/g, ''); // Remove leading/trailing hyphens
 }
+
+/** Ambil pesan dari nilai error tak dikenal, dengan teks cadangan. */
+export function getErrorMessage(error: unknown, fallback = 'Terjadi kesalahan'): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}

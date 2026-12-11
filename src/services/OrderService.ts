@@ -14,6 +14,12 @@ import { ServiceRepository } from "@/repositories/ServiceRepository";
 import { CustomerRepository } from "@/repositories/CustomerRepository";
 import { QuotaService } from "./QuotaService";
 import { prisma } from "@/lib/prisma";
+import {
+  decidePayment,
+  isIntegerLike,
+  quotaAmountForItems,
+  roundIdr,
+} from "./order-payment";
 
 export type CreateOrderItemInput = {
   serviceId: string;
@@ -50,15 +56,6 @@ export type UpdateOrderDpInput = {
   dpNote?: string;
   cashReceived?: number;
 };
-
-function isIntegerLike(n: number): boolean {
-  return Number.isInteger(n);
-}
-
-function roundIdr(value: number): number {
-  // Hindari floating error dan tetap gunakan rupiah tanpa desimal
-  return Math.round(value);
-}
 
 export class OrderService extends BaseService {
   constructor(
@@ -100,7 +97,7 @@ export class OrderService extends BaseService {
           "Pelanggan tidak ditemukan. Silakan pilih pelanggan yang valid.",
         );
       }
-      isMember = (customerData as any).isMember || false;
+      isMember = customerData.isMember || false;
     }
 
     // Validasi + build items dengan snapshot data dari Service
@@ -134,7 +131,7 @@ export class OrderService extends BaseService {
       if (rawItem.unitPrice !== undefined) {
         unitPrice = Number(rawItem.unitPrice);
       } else {
-        const memberPrice = (service as any).memberPrice;
+        const memberPrice = service.memberPrice;
         if (isMember && memberPrice > 0) {
           unitPrice = Number(memberPrice);
         } else {
@@ -181,15 +178,7 @@ export class OrderService extends BaseService {
       if (!customerId) throw new Error("Pelanggan harus dipilih untuk pembayaran kuota");
       if (!quotaType) throw new Error("Tipe kuota harus dipilih");
 
-      // Calculate total units matching the quota type
-      for (const item of items) {
-        if (
-          (quotaType === "KG" && item.serviceUnit?.toLowerCase() === "kg") ||
-          (quotaType === "PCS" && item.serviceUnit?.toLowerCase() === "pcs")
-        ) {
-          quotaAmountToDeduct += item.quantity;
-        }
-      }
+      quotaAmountToDeduct = quotaAmountForItems(items, quotaType);
 
       if (quotaAmountToDeduct <= 0) {
         throw new Error(`Tidak ada layanan yang cocok dengan kuota ${quotaType}`);
@@ -203,37 +192,21 @@ export class OrderService extends BaseService {
       }
     }
 
-    // Determine payment status based on Quota, DP and total
-    let paymentStatus: PaymentStatus;
-    let paidAt: Date | null = null;
-    let paymentMethod = input.paymentMethod || null;
+    const { paymentStatus, paidAt, paymentMethod } = decidePayment({
+      useQuota,
+      paid: input.paid,
+      paidAtInput: input.paidAt,
+      dpAmount,
+      totalAmount,
+      paymentMethodInput: input.paymentMethod,
+    });
 
-    if (useQuota) {
-      paymentStatus = PaymentStatus.SETTLEMENT;
-      paidAt = new Date();
-      paymentMethod = PaymentMethod.QUOTA;
-    } else if (input.paid) {
-      // Marked as fully paid
-      paymentStatus = PaymentStatus.SETTLEMENT;
-      paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
-    } else if (dpAmount > 0 && dpAmount >= roundIdr(totalAmount)) {
-      // DP covers full amount
-      paymentStatus = PaymentStatus.SETTLEMENT;
-      paidAt = new Date();
-    } else if (dpAmount > 0) {
-      // Partial DP
-      paymentStatus = PaymentStatus.PENDING;
-    } else {
-      // No payment
-      paymentStatus = PaymentStatus.UNPAID;
-    }
-
-    // Create order + items in a transaction if using quota
-    const createFn = async (tx?: Prisma.TransactionClient) => {
+    // Buat order + item (+ potong kuota) dalam satu transaksi
+    const createFn = async (trackingCode: string, tx: Prisma.TransactionClient) => {
       const order = await this.orderRepository.createWithItems(
         outletId,
         {
-          trackingCode: "", // placeholder, will be set below
+          trackingCode,
           status: "QUEUED",
           paymentStatus,
           paymentMethod,
@@ -279,15 +252,7 @@ export class OrderService extends BaseService {
       if (exists) continue;
 
       try {
-        return await prisma.$transaction(async (tx) => {
-          const order = await createFn(tx);
-          // Update tracking code (since we generated it outside createFn to check existence)
-          return await tx.order.update({
-            where: { id: order.id },
-            data: { trackingCode },
-            include: { items: true },
-          });
-        });
+        return await prisma.$transaction((tx) => createFn(trackingCode, tx));
       } catch (e) {
         const msg = e instanceof Error ? e.message : "";
         if (msg.toLowerCase().includes("trackingcode") || msg.toLowerCase().includes("unique")) {
@@ -318,7 +283,7 @@ export class OrderService extends BaseService {
     if (!existing) {
       throw new Error("Order tidak ditemukan");
     }
-    const existingDpAmount = roundIdr(Number((existing as any).dpAmount ?? 0));
+    const existingDpAmount = roundIdr(Number(existing.dpAmount ?? 0));
 
     const paymentStatus = input.paid
       ? PaymentStatus.SETTLEMENT
@@ -362,7 +327,7 @@ export class OrderService extends BaseService {
     const dpNote = input.dpNote?.trim() ? input.dpNote.trim() : null;
 
     const existingDpPaidAt =
-      ((order as any).dpPaidAt as Date | null | undefined) ?? null;
+      order.dpPaidAt ?? null;
     const dpPaidAt =
       dpAmount > 0
         ? input.dpPaidAt
@@ -377,7 +342,7 @@ export class OrderService extends BaseService {
     // - Jika dpAmount == total (membayar penuh via DP): otomatis SETTLEMENT
     let nextPaymentStatus = order.paymentStatus as PaymentStatus;
     let nextPaidAt: Date | null =
-      ((order as any).paidAt as Date | null | undefined) ?? null;
+      (order.paidAt) ?? null;
 
     if (dpAmount > 0 && dpAmount >= totalAmount && totalAmount > 0) {
       nextPaymentStatus = PaymentStatus.SETTLEMENT;
@@ -424,26 +389,27 @@ export class OrderService extends BaseService {
     const updated = await prisma.$transaction(async (tx) => {
       // 1. Update status
       const completedAt = nextStatus === OrderStatus.TAKEN ? new Date() : null;
-      const result = await tx.order.update({
-        where: { id: orderId },
-        data: {
-          status: nextStatus,
-          completedAt,
-        },
-      });
+      const result = await this.orderRepository.update(
+        outletId,
+        orderId,
+        { status: nextStatus, completedAt },
+        tx,
+      );
 
       // 2. Log history
-      await tx.orderStatusHistory.create({
-        data: {
+      await this.orderStatusHistoryRepository.create(
+        outletId,
+        {
           orderId,
           fromStatus,
           toStatus: nextStatus,
           changedByUserId: user?.userId ?? null,
         },
-      });
+        tx,
+      );
 
       // 3. Handle Quota Refund if CANCELLED
-      if (nextStatus === (OrderStatus as any).CANCELLED && order.paymentMethod === PaymentMethod.QUOTA) {
+      if (nextStatus === OrderStatus.CANCELLED && order.paymentMethod === PaymentMethod.QUOTA) {
         // Find the quota transaction for this order
         const quotaTx = await tx.quotaTransaction.findFirst({
           where: { orderId: order.id, type: "USAGE" }

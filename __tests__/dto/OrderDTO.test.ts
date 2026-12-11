@@ -94,6 +94,7 @@ describe('OrderDTO', () => {
             amount: 50000,
             paymentMethod: PaymentMethod.TRANSFER,
             status: PaymentStatus.PENDING,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
           },
         ],
       };
@@ -106,6 +107,7 @@ describe('OrderDTO', () => {
         amount: 50000,
         paymentMethod: PaymentMethod.TRANSFER,
         status: PaymentStatus.PENDING,
+        createdAt: '2026-01-01T00:00:00.000Z',
       });
     });
 

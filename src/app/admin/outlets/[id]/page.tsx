@@ -12,6 +12,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatDateTime } from '@/lib/utils';
+import { apiFetch } from '@/lib/api-client';
 
 interface OutletDetail {
   id: string;
@@ -59,7 +60,7 @@ export default function OutletDetailPage() {
     }
 
     if (status === 'authenticated' && session) {
-      const user = session.user as any;
+      const user = session.user;
       if (user?.role !== 'SUPERADMIN') {
         router.push('/dashboard');
         return;
@@ -138,12 +139,7 @@ export default function OutletDetailPage() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch(`/api/admin/outlets/${outletId}`);
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to fetch outlet');
-      }
+      const data = await apiFetch<{ data: OutletDetail }>(`/api/admin/outlets/${outletId}`);
 
       setOutlet(data.data);
     } catch (err) {

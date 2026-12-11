@@ -34,7 +34,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     return null;
   }
   
-  const user = session.user as any;
+  const user = session.user;
   return {
     userId: user.userId,
     outletId: user.outletId,

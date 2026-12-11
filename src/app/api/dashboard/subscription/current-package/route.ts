@@ -9,6 +9,7 @@ import { withAuth } from '@/lib/proxy/route-proxy';
 import { Role } from '@/generated/prisma';
 import { prisma } from '@/lib/prisma';
 import { PackageFeatureService } from '@/services/PackageFeatureService';
+import { getErrorMessage } from '@/lib/utils';
 
 export const GET = withAuth(async (req, session) => {
     try {
@@ -23,10 +24,10 @@ export const GET = withAuth(async (req, session) => {
         const packageInfo = await service.getOutletPackage(session.outletId);
 
         return NextResponse.json(packageInfo);
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching current package:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch package information' },
+            { error: getErrorMessage(error, 'Failed to fetch package information') },
             { status: 500 }
         );
     }

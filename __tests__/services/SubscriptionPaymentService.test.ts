@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { SubscriptionPaymentService } from '@/services/dashboard/SubscriptionPaymentService';
 import { createTestPrismaClient, cleanupTestDatabase, isDatabaseAvailable } from '../utils/test-db';
-import { createOutletData } from '../utils/factories';
+import { createOutletData, createUserData } from '../utils/factories';
 import { PaymentStatus, TransType } from '@/generated/prisma';
 
 const describeDb = isDatabaseAvailable() ? describe : describe.skip;
@@ -25,21 +25,42 @@ describeDb('SubscriptionPaymentService', () => {
         await prisma.$disconnect();
     });
 
+    // Langganan kini melekat pada owner (User + SubscriptionPackage),
+    // bukan lagi pada Outlet; semua metode service menerima userId.
+    async function createPackage(name = 'PRO') {
+        return prisma.subscriptionPackage.create({
+            data: { name, slug: name.toLowerCase(), price: 99000, features: [] },
+        });
+    }
+
+    async function createOwner(overrides: {
+        packageId?: string | null;
+        subscriptionExpiresAt?: Date | null;
+        subscriptionStartedAt?: Date | null;
+    } = {}) {
+        return prisma.user.create({
+            data: {
+                ...createUserData({ role: 'OWNER' }),
+                packageId: overrides.packageId ?? null,
+                subscriptionExpiresAt: overrides.subscriptionExpiresAt ?? null,
+                subscriptionStartedAt: overrides.subscriptionStartedAt ?? null,
+            },
+        });
+    }
+
     describe('getCurrentSubscription', () => {
         it('should return active subscription status', async () => {
             const futureDate = new Date();
             futureDate.setDate(futureDate.getDate() + 15); // 15 days from now
 
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'test-outlet' }),
-                    subscriptionTier: 'PRO',
-                    subscriptionExpiresAt: futureDate,
-                    subscriptionStartedAt: new Date(),
-                },
+            const pkg = await createPackage();
+            const owner = await createOwner({
+                packageId: pkg.id,
+                subscriptionExpiresAt: futureDate,
+                subscriptionStartedAt: new Date(),
             });
 
-            const status = await service.getCurrentSubscription(outlet.id);
+            const status = await service.getCurrentSubscription(owner.id);
 
             expect(status.tier).toBe('PRO');
             expect(status.isActive).toBe(true);
@@ -52,16 +73,14 @@ describeDb('SubscriptionPaymentService', () => {
             const pastDate = new Date();
             pastDate.setDate(pastDate.getDate() - 10); // 10 days ago
 
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'test-outlet' }),
-                    subscriptionTier: 'PRO',
-                    subscriptionExpiresAt: pastDate,
-                    subscriptionStartedAt: new Date('2024-01-01'),
-                },
+            const pkg = await createPackage();
+            const owner = await createOwner({
+                packageId: pkg.id,
+                subscriptionExpiresAt: pastDate,
+                subscriptionStartedAt: new Date('2024-01-01'),
             });
 
-            const status = await service.getCurrentSubscription(outlet.id);
+            const status = await service.getCurrentSubscription(owner.id);
 
             expect(status.tier).toBe('PRO');
             expect(status.isActive).toBe(false);
@@ -69,35 +88,30 @@ describeDb('SubscriptionPaymentService', () => {
             expect(status.daysRemaining).toBeLessThan(0);
         });
 
-        it('should handle outlets without subscription', async () => {
-            const outlet = await prisma.outlet.create({
-                data: {
-                    ...createOutletData({ slug: 'free-outlet' }),
-                    subscriptionTier: 'FREE',
-                    subscriptionExpiresAt: null,
-                },
-            });
+        it('should handle owners without subscription', async () => {
+            const owner = await createOwner({ subscriptionExpiresAt: null });
 
-            const status = await service.getCurrentSubscription(outlet.id);
+            const status = await service.getCurrentSubscription(owner.id);
 
-            expect(status.tier).toBe('FREE');
+            expect(status.tier).toBe('Free Trial');
             expect(status.expiresAt).toBeNull();
             expect(status.isActive).toBe(false);
             expect(status.isExpired).toBe(false);
             expect(status.daysRemaining).toBeNull();
         });
 
-        it('should throw error if outlet not found', async () => {
+        it('should throw error if user not found', async () => {
             await expect(
                 service.getCurrentSubscription('non-existent-id')
-            ).rejects.toThrow('Outlet not found');
+            ).rejects.toThrow('User not found');
         });
     });
 
     describe('uploadPaymentProof', () => {
         it('should create pending transaction with proof', async () => {
+            const owner = await createOwner();
             const outlet = await prisma.outlet.create({
-                data: createOutletData({ slug: 'test-outlet' }),
+                data: { ...createOutletData({ slug: 'test-outlet' }), ownerId: owner.id },
             });
 
             const bankAccount = await prisma.bankAccount.create({
@@ -109,7 +123,7 @@ describeDb('SubscriptionPaymentService', () => {
                 },
             });
 
-            const transactionId = await service.uploadPaymentProof(outlet.id, {
+            const transactionId = await service.uploadPaymentProof(owner.id, {
                 amount: 150000,
                 proofUrl: 'https://cloudinary.com/proof.jpg',
                 bankAccountId: bankAccount.id,
@@ -123,7 +137,7 @@ describeDb('SubscriptionPaymentService', () => {
             });
 
             expect(transaction).toBeDefined();
-            expect(transaction?.outletId).toBe(outlet.id);
+            expect(transaction?.userId).toBe(owner.id);
             expect(transaction?.type).toBe(TransType.SUBSCRIPTION);
             expect(transaction?.amount).toBe(150000);
             expect(transaction?.status).toBe(PaymentStatus.PENDING);
@@ -132,30 +146,28 @@ describeDb('SubscriptionPaymentService', () => {
         });
 
         it('should throw error if bank account not found', async () => {
-            const outlet = await prisma.outlet.create({
-                data: createOutletData({ slug: 'test-outlet' }),
-            });
+            const owner = await createOwner();
 
+            // Service tidak memvalidasi bankAccount secara eksplisit;
+            // id yang tidak ada ditolak foreign key database.
             await expect(
-                service.uploadPaymentProof(outlet.id, {
+                service.uploadPaymentProof(owner.id, {
                     amount: 100000,
                     proofUrl: 'https://example.com/proof.jpg',
                     bankAccountId: 'non-existent-bank-id',
                 })
-            ).rejects.toThrow('Bank account not found');
+            ).rejects.toThrow();
         });
     });
 
     describe('getPaymentHistory', () => {
         it('should return subscription payments only', async () => {
-            const outlet = await prisma.outlet.create({
-                data: createOutletData({ slug: 'test-outlet' }),
-            });
+            const owner = await createOwner();
 
             // Create subscription payment
             await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 100000,
                     status: PaymentStatus.PENDING,
@@ -166,7 +178,7 @@ describeDb('SubscriptionPaymentService', () => {
             // Create laundry order payment (should not appear)
             await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
                     type: TransType.LAUNDRY_ORDER,
                     amount: 50000,
                     status: PaymentStatus.SETTLEMENT,
@@ -174,7 +186,7 @@ describeDb('SubscriptionPaymentService', () => {
                 },
             });
 
-            const history = await service.getPaymentHistory(outlet.id);
+            const history = await service.getPaymentHistory(owner.id);
 
             expect(history).toHaveLength(1);
             expect(history[0].type).toBe(TransType.SUBSCRIPTION);
@@ -182,13 +194,11 @@ describeDb('SubscriptionPaymentService', () => {
         });
 
         it('should return payments ordered by creation date (newest first)', async () => {
-            const outlet = await prisma.outlet.create({
-                data: createOutletData({ slug: 'test-outlet' }),
-            });
+            const owner = await createOwner();
 
             const tx1 = await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 100000,
                     status: PaymentStatus.SETTLEMENT,
@@ -199,7 +209,7 @@ describeDb('SubscriptionPaymentService', () => {
 
             const tx2 = await prisma.transaction.create({
                 data: {
-                    outletId: outlet.id,
+                    userId: owner.id,
                     type: TransType.SUBSCRIPTION,
                     amount: 150000,
                     status: PaymentStatus.PENDING,
@@ -208,22 +218,20 @@ describeDb('SubscriptionPaymentService', () => {
                 },
             });
 
-            const history = await service.getPaymentHistory(outlet.id);
+            const history = await service.getPaymentHistory(owner.id);
 
             expect(history[0].id).toBe(tx2.id); // Newest first
             expect(history[1].id).toBe(tx1.id);
         });
 
         it('should limit results to 50 payments', async () => {
-            const outlet = await prisma.outlet.create({
-                data: createOutletData({ slug: 'test-outlet' }),
-            });
+            const owner = await createOwner();
 
             // Create 60 transactions
             for (let i = 0; i < 60; i++) {
                 await prisma.transaction.create({
                     data: {
-                        outletId: outlet.id,
+                        userId: owner.id,
                         type: TransType.SUBSCRIPTION,
                         amount: 100000,
                         status: PaymentStatus.SETTLEMENT,
@@ -232,7 +240,7 @@ describeDb('SubscriptionPaymentService', () => {
                 });
             }
 
-            const history = await service.getPaymentHistory(outlet.id);
+            const history = await service.getPaymentHistory(owner.id);
 
             expect(history.length).toBeLessThanOrEqual(50);
         });

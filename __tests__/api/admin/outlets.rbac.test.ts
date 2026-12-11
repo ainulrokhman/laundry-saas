@@ -16,13 +16,13 @@ vi.mock('@/lib/auth', () => ({
 const findAllMock = vi.hoisted(() => vi.fn(async () => []));
 
 vi.mock('@/repositories/OutletRepository', () => ({
-  OutletRepository: vi.fn().mockImplementation(() => ({
-    findAll: findAllMock,
-    findById: vi.fn(),
-    slugExists: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-  })),
+  OutletRepository: class {
+    findAll = findAllMock;
+    findById = vi.fn();
+    slugExists = vi.fn();
+    create = vi.fn();
+    update = vi.fn();
+  },
 }));
 
 function makeSession(params: { userId: string; role: Role; outletId: string | null }) {

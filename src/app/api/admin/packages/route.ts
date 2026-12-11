@@ -9,6 +9,7 @@ import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { PackageManagementService } from '@/services/admin/PackageManagementService';
 import { z } from 'zod';
 import { PackageFeature } from '@/constants/packageFeatures';
+import { getErrorMessage } from '@/lib/utils';
 
 const createPackageSchema = z.object({
     name: z.string().min(1, 'Name is required'),
@@ -31,7 +32,7 @@ export const POST = withAdminAuth(async (req) => {
         const pkg = await service.createPackage(validatedData);
 
         return NextResponse.json(pkg, { status: 201 });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error creating package:', error);
 
         if (error instanceof z.ZodError) {
@@ -42,7 +43,7 @@ export const POST = withAdminAuth(async (req) => {
         }
 
         return NextResponse.json(
-            { error: error.message || 'Failed to create package' },
+            { error: getErrorMessage(error, 'Failed to create package') },
             { status: 500 }
         );
     }
@@ -57,10 +58,10 @@ export const GET = withAdminAuth(async (req) => {
         const packages = await service.getAllPackages(includeInactive);
 
         return NextResponse.json(packages);
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error fetching packages:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch packages' },
+            { error: getErrorMessage(error, 'Failed to fetch packages') },
             { status: 500 }
         );
     }

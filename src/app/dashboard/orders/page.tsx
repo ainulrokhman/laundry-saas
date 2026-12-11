@@ -14,15 +14,17 @@ import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { ResponsiveTableToCards } from "@/components/adminlte/ResponsiveTableToCards";
+import { apiFetch, apiPatch } from "@/lib/api-client";
+import {
+  getNextOrderStatus as getNextStatus,
+  orderStatusBadge as statusBadge,
+  orderStatusLabel as labelStatus,
+  paymentBadge,
+  paymentLabel as labelPayment,
+  type OrderStatus,
+  type PaymentStatus,
+} from "@/lib/order-status";
 
-type OrderStatus =
-  | "QUEUED"
-  | "WASHING"
-  | "DRYING"
-  | "IRONING"
-  | "READY"
-  | "TAKEN";
-type PaymentStatus = "UNPAID" | "PENDING" | "SETTLEMENT" | "FAILURE";
 
 type OrderRow = {
   id: string;
@@ -55,67 +57,11 @@ type ApiListResponse = {
   isGlobalMode?: boolean;
 };
 
-function labelStatus(status: OrderStatus): string {
-  const labels: Record<OrderStatus, string> = {
-    QUEUED: "Antri",
-    WASHING: "Cuci",
-    DRYING: "Kering",
-    IRONING: "Setrika",
-    READY: "Siap",
-    TAKEN: "Diambil",
-  };
-  return labels[status] || status;
-}
-
-function statusBadge(status: OrderStatus): string {
-  const map: Record<OrderStatus, string> = {
-    QUEUED: "bg-info",
-    WASHING: "bg-warning",
-    DRYING: "bg-primary",
-    IRONING: "bg-secondary",
-    READY: "bg-success",
-    TAKEN: "bg-dark",
-  };
-  return map[status] || "bg-secondary";
-}
-
-function labelPayment(status: PaymentStatus): string {
-  if (status === "SETTLEMENT") return "Lunas";
-  if (status === "UNPAID") return "Belum dibayar";
-  if (status === "PENDING") return "DP";
-  if (status === "FAILURE") return "Gagal";
-  return status;
-}
-
-function paymentBadge(status: PaymentStatus): string {
-  if (status === "SETTLEMENT") return "bg-success";
-  if (status === "UNPAID") return "bg-danger";
-  if (status === "PENDING") return "bg-warning";
-  return "bg-secondary";
-}
-
-/**
- * Get the next logical status in the workflow
- */
-function getNextStatus(current: OrderStatus): OrderStatus | null {
-  const flow: OrderStatus[] = [
-    "QUEUED",
-    "WASHING",
-    "DRYING",
-    "IRONING",
-    "READY",
-    "TAKEN",
-  ];
-  const currentIndex = flow.indexOf(current);
-  if (currentIndex === -1 || currentIndex === flow.length - 1) return null;
-  return flow[currentIndex + 1];
-}
-
 export default function OrdersPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const role = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -192,17 +138,9 @@ export default function OrdersPage() {
       setLoading(true);
       setError(null);
 
-      const res = await fetch(`/api/dashboard/orders?${queryString}`, {
-        method: "GET",
-      });
-      const json = (await res
-        .json()
-        .catch(() => null)) as ApiListResponse | null;
-      if (!res.ok || !json?.success) {
-        throw new Error(
-          json?.message || json?.error || "Gagal memuat daftar order",
-        );
-      }
+      const json = await apiFetch<ApiListResponse>(
+        `/api/dashboard/orders?${queryString}`,
+      );
 
       setItems(Array.isArray(json.data?.items) ? json.data!.items : []);
       const nextPagination = json.data?.pagination || {
@@ -252,18 +190,10 @@ export default function OrdersPage() {
     }
 
     try {
-      const res = await fetch(
+      await apiPatch(
         `/api/dashboard/orders/${encodeURIComponent(orderId)}/status`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: newStatus }),
-        },
+        { status: newStatus },
       );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || "Gagal update status");
-      }
 
       setRefreshKey((k) => k + 1);
       await Swal.fire({

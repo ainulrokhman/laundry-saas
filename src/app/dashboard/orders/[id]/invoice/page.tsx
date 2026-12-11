@@ -22,229 +22,17 @@ import { buildEscposReceipt } from '@/lib/printing/escpos';
 import { printViaWebSerial } from '@/lib/printing/webserial';
 import { printViaWebUsb } from '@/lib/printing/webusb';
 import styles from './print.module.css';
-
-type PaymentStatus = 'UNPAID' | 'PENDING' | 'SETTLEMENT' | 'FAILURE';
-type OrderStatus = 'QUEUED' | 'WASHING' | 'DRYING' | 'IRONING' | 'READY' | 'TAKEN';
-
-type InvoiceItem = {
-  id: string;
-  serviceName: string;
-  serviceUnit: string | null;
-  quantity: number;
-  unitPrice: number;
-  subtotal: number;
-};
-
-type InvoiceData = {
-  id: string;
-  trackingCode: string;
-  status: OrderStatus;
-  paymentStatus: PaymentStatus;
-  paidAt: string | null;
-  paymentNote: string | null;
-  totalAmount: number;
-  dpAmount: number;
-  dpPaidAt: string | null;
-  dpNote: string | null;
-  cashReceived: number; // Added
-  remainingAmount: number;
-  customerName: string | null;
-  customerPhone: string | null;
-  notes: string | null;
-  createdAt: string;
-  outlet: {
-    id: string;
-    name: string;
-    slug: string;
-    address: string;
-    contactPhone: string | null;
-  };
-  items: InvoiceItem[];
-  staffName: string | null; // Added
-};
-
-type ApiResponse = {
-  success: boolean;
-  data?: InvoiceData;
-  error?: string;
-  message?: string;
-};
-
-function paymentBadge(status: PaymentStatus): string {
-  if (status === 'SETTLEMENT') return 'bg-success';
-  if (status === 'UNPAID') return 'bg-danger';
-  if (status === 'PENDING') return 'bg-warning';
-  return 'bg-secondary';
-}
-
-function paymentLabel(status: PaymentStatus): string {
-  if (status === 'SETTLEMENT') return 'Lunas';
-  if (status === 'UNPAID') return 'Belum dibayar';
-  if (status === 'PENDING') return 'DP / Menunggu Pelunasan';
-  if (status === 'FAILURE') return 'Gagal';
-  return status;
-}
-
-function toDigitsOnly(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length > 1 && digits.startsWith('0')) {
-    const cleaned = digits.replace(/^0+/, '');
-    return cleaned || '0';
-  }
-  return digits;
-}
-
-function formatThousands(digits: string) {
-  if (!digits) return '';
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-}
-
-function parseIdrFromDigits(digits: string): number {
-  const n = Number(digits || '0');
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.round(n);
-}
-
-function buildWhatsAppText(args: {
-  outletName: string;
-  outletAddress: string;
-  outletPhone: string | null;
-  trackingCode: string;
-  createdAt: string;
-  customerName: string | null;
-  items: Array<{ name: string; qty: number; subtotal: number }>;
-  totalAmount: number;
-  dpAmount: number;
-  remainingAmount: number;
-  paymentStatus: PaymentStatus;
-  payTitle: string;
-  payAmount: number;
-  cashReceived: number;
-  changeDue: number;
-  shortfall: number;
-  trackUrl: string | null;
-}) {
-  const lines: string[] = [];
-  lines.push(`${args.outletName}`);
-  lines.push(args.outletAddress);
-  if (args.outletPhone) lines.push(`WA: ${args.outletPhone}`);
-  lines.push('------------------------------');
-  lines.push(`Kode: ${args.trackingCode}`);
-  lines.push(`Tanggal: ${formatDateTime(args.createdAt)}`);
-  if (args.customerName) lines.push(`Pelanggan: ${args.customerName}`);
-  lines.push('------------------------------');
-  lines.push('Rincian:');
-  for (const it of args.items) {
-    lines.push(`- ${it.name} x${it.qty}: ${formatCurrency(it.subtotal)}`);
-  }
-  lines.push('------------------------------');
-  lines.push(`Total: ${formatCurrency(args.totalAmount)}`);
-  if (args.dpAmount > 0) lines.push(`DP: ${formatCurrency(args.dpAmount)}`);
-  lines.push(`Sisa: ${formatCurrency(args.remainingAmount)}`);
-  lines.push(`Status: ${paymentLabel(args.paymentStatus)}`);
-  lines.push('------------------------------');
-  lines.push(`${args.payTitle}: ${formatCurrency(args.payAmount)}`);
-  if (args.cashReceived > 0) lines.push(`Diterima: ${formatCurrency(args.cashReceived)}`);
-  if (args.changeDue > 0) lines.push(`Kembalian: ${formatCurrency(args.changeDue)}`);
-  if (args.shortfall > 0) lines.push(`Kurang: ${formatCurrency(args.shortfall)}`);
-  if (args.trackUrl) {
-    lines.push('------------------------------');
-    lines.push(`Lacak: ${args.trackUrl}`);
-  }
-  return lines.join('\n');
-}
-
-
-
-function InvoiceBlock(props: { data: InvoiceData }) {
-  const { data } = props;
-  return (
-    <div className={cn('bg-white', styles.invoicePaper)}>
-      <div className="d-flex justify-content-between align-items-start flex-wrap gap-2">
-        <div>
-          <h3 className="mb-1">{data.outlet.name}</h3>
-          <div className="text-muted">{data.outlet.address}</div>
-          {data.outlet.contactPhone ? <div className="text-muted">WA: {data.outlet.contactPhone}</div> : null}
-        </div>
-        <div className="text-end">
-          <div className="fw-semibold">INVOICE</div>
-          <div className="text-muted small">Kode: {data.trackingCode}</div>
-          <div className="text-muted small">Tanggal: {formatDateTime(data.createdAt)}</div>
-        </div>
-      </div>
-
-      <hr />
-
-      <div className="row g-2">
-        <div className="col-md-6">
-          <div className="small text-muted">Pelanggan</div>
-          <div className="fw-semibold">{data.customerName || '-'}</div>
-          <div className="text-muted small">{data.customerPhone || ''}</div>
-        </div>
-        <div className="col-md-6 text-md-end">
-          <div className="small text-muted">Status Pembayaran</div>
-          <div>
-            <span className={cn('badge', paymentBadge(data.paymentStatus))}>{paymentLabel(data.paymentStatus)}</span>
-          </div>
-          {data.paidAt ? <div className="text-muted small mt-1">Lunas: {formatDateTime(data.paidAt)}</div> : null}
-          {data.dpPaidAt ? <div className="text-muted small">DP: {formatDateTime(data.dpPaidAt)}</div> : null}
-        </div>
-      </div>
-
-      {data.notes ? (
-        <div className="alert alert-secondary py-2 mt-3 mb-0" role="alert">
-          <div className="small text-muted mb-1">Catatan</div>
-          <div>{data.notes}</div>
-        </div>
-      ) : null}
-
-      <div className="table-responsive mt-3">
-        <table className="table table-sm">
-          <thead className="table-light">
-            <tr>
-              <th>Layanan</th>
-              <th className="text-end">Qty</th>
-              <th className="text-end">Harga</th>
-              <th className="text-end">Subtotal</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((it) => (
-              <tr key={it.id}>
-                <td>
-                  <div className="fw-semibold">{it.serviceName}</div>
-                  <div className="text-muted small">{it.serviceUnit ? `Unit: ${it.serviceUnit}` : ''}</div>
-                </td>
-                <td className="text-end">{Number(it.quantity)}</td>
-                <td className="text-end">{formatCurrency(it.unitPrice)}</td>
-                <td className="text-end">{formatCurrency(it.subtotal)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="row justify-content-end">
-        <div className="col-md-6">
-          <div className="border rounded p-2 bg-body-tertiary">
-            <div className="d-flex justify-content-between">
-              <div>Total</div>
-              <div className="fw-bold">{formatCurrency(data.totalAmount)}</div>
-            </div>
-            <div className="d-flex justify-content-between">
-              <div>DP</div>
-              <div>{formatCurrency(data.dpAmount || 0)}</div>
-            </div>
-            <div className="d-flex justify-content-between">
-              <div>Sisa</div>
-              <div className="fw-semibold">{formatCurrency(data.remainingAmount || 0)}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+import { apiFetch, apiPatch } from '@/lib/api-client';
+import { InvoiceBlock } from './InvoiceBlock';
+import {
+  buildWhatsAppText,
+  formatThousands,
+  parseIdrFromDigits,
+  paymentBadge,
+  paymentLabel,
+  toDigitsOnly,
+} from './invoice-helpers';
+import type { ApiResponse, InvoiceData, OrderStatus } from './invoice-types';
 
 export default function OrderInvoicePage() {
   const params = useParams<{ id: string }>();
@@ -254,7 +42,7 @@ export default function OrderInvoicePage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const role = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -325,11 +113,9 @@ export default function OrderInvoicePage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/dashboard/orders/${encodeURIComponent(String(orderId))}/invoice`, { method: 'GET' });
-      const json = (await res.json().catch(() => null)) as ApiResponse | null;
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memuat invoice');
-      }
+      const json = await apiFetch<ApiResponse>(
+        `/api/dashboard/orders/${encodeURIComponent(String(orderId))}/invoice`
+      );
       setData(json.data || null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat invoice');
@@ -464,19 +250,14 @@ export default function OrderInvoicePage() {
 
     try {
       setBusy(true);
-      const res = await fetch(`/api/dashboard/orders/${encodeURIComponent(String(data.id))}/dp`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const json = await apiPatch<ApiResponse>(
+        `/api/dashboard/orders/${encodeURIComponent(String(data.id))}/dp`,
+        {
           dpAmount,
           dpNote: dpNote.trim() || undefined,
           cashReceived: dpCashReceived,
-        }),
-      });
-      const json = (await res.json().catch(() => null)) as ApiResponse | null;
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal menyimpan DP');
-      }
+        }
+      );
       setData(json.data || null);
       await Swal.fire({
         icon: 'success',
@@ -528,19 +309,11 @@ export default function OrderInvoicePage() {
 
     try {
       setBusy(true);
-      const res = await fetch(`/api/dashboard/orders/${encodeURIComponent(String(data.id))}/payment`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paid: true,
-          paymentNote: 'Pelunasan tunai',
-          cashReceived: settleCashReceived,
-        }),
+      await apiPatch(`/api/dashboard/orders/${encodeURIComponent(String(data.id))}/payment`, {
+        paid: true,
+        paymentNote: 'Pelunasan tunai',
+        cashReceived: settleCashReceived,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal menandai lunas');
-      }
       setRefreshKey((k) => k + 1);
       await Swal.fire({
         icon: 'success',
@@ -803,15 +576,9 @@ export default function OrderInvoicePage() {
 
     try {
       setBusy(true);
-      const res = await fetch(`/api/dashboard/orders/${encodeURIComponent(data.id)}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next }),
+      await apiPatch(`/api/dashboard/orders/${encodeURIComponent(data.id)}/status`, {
+        status: next,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal update status');
-      }
       // Refresh data
       await fetchInvoice();
 

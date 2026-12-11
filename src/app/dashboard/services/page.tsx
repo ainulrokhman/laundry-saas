@@ -15,50 +15,20 @@ import Swal from 'sweetalert2';
 import 'sweetalert2/dist/sweetalert2.min.css';
 import { formatCurrency, formatDateTime } from '@/lib/utils';
 import { ResponsiveTableToCards } from '@/components/adminlte/ResponsiveTableToCards';
-
-type ServiceType = 'KILOAN' | 'SATUAN' | 'PAKET';
-
-type Service = {
-  id: string;
-  name: string;
-  type: ServiceType;
-  price: number;
-  memberPrice: number;
-  cogs: number;
-  unit: string | null;
-  description: string | null;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-  outletId?: string;
-  outletName?: string;
-};
-
-type SortKey = 'createdAt' | 'name' | 'price';
-
-function typeLabel(type: ServiceType): string {
-  if (type === 'KILOAN') return 'Kiloan';
-  if (type === 'SATUAN') return 'Satuan';
-  return 'Paket';
-}
-
-function typeBadgeClass(type: ServiceType): string {
-  if (type === 'KILOAN') return 'bg-primary';
-  if (type === 'SATUAN') return 'bg-info';
-  return 'bg-warning';
-}
-
-function defaultUnit(type: ServiceType): string {
-  if (type === 'KILOAN') return 'kg';
-  if (type === 'SATUAN') return 'pcs';
-  return 'paket';
-}
+import { ApiError, apiDelete, apiFetch, apiPut } from '@/lib/api-client';
+import {
+  serviceDefaultUnit as defaultUnit,
+  serviceTypeBadgeClass as typeBadgeClass,
+  serviceTypeLabel as typeLabel,
+  type ServiceType,
+} from '@/lib/service-type';
+import type { Service, SortKey } from './service-types';
 
 export default function ServiceManagementPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  const user = session?.user as any;
+  const user = session?.user;
   const userRole = user?.role as string | undefined;
 
   const [loading, setLoading] = useState(true);
@@ -129,12 +99,9 @@ export default function ServiceManagementPage() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/dashboard/services', { method: 'GET' });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memuat daftar layanan');
-      }
+      const json = await apiFetch<{ data?: Service[]; isGlobalMode?: boolean }>(
+        '/api/dashboard/services'
+      );
 
       const list: Service[] = Array.isArray(json.data) ? json.data : [];
       setServices(list);
@@ -311,20 +278,15 @@ export default function ServiceManagementPage() {
         isActive: !!form.isActive,
       };
 
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-
-      if (!res.ok || !json?.success) {
-        if (Array.isArray(json?.errors)) {
+      try {
+        await apiFetch(url, { method, body: payload });
+      } catch (err) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const fe: typeof fieldErrors = {};
-          for (const err of json.errors) {
-            if (!err?.field || !err?.message) continue;
-            const field = String(err.field);
-            const msg = String(err.message);
+          for (const fieldError of err.errors) {
+            if (!fieldError?.field || !fieldError?.message) continue;
+            const field = String(fieldError.field);
+            const msg = String(fieldError.message);
             if (field === 'name') fe.name = msg;
             if (field === 'type') fe.type = msg;
             if (field === 'price') fe.price = msg;
@@ -338,7 +300,7 @@ export default function ServiceManagementPage() {
             return;
           }
         }
-        throw new Error(json?.message || json?.error || 'Gagal menyimpan layanan');
+        throw err;
       }
 
       closeModal();
@@ -382,11 +344,7 @@ export default function ServiceManagementPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/dashboard/services/${target.id}`, { method: 'DELETE' });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal menghapus layanan');
-      }
+      await apiDelete(`/api/dashboard/services/${target.id}`);
 
       await fetchServices();
       await Swal.fire({
@@ -425,15 +383,9 @@ export default function ServiceManagementPage() {
     if (!result.isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/dashboard/services/${target.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !target.isActive }),
+      await apiPut(`/api/dashboard/services/${target.id}`, {
+        isActive: !target.isActive,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || json?.error || 'Gagal memperbarui status layanan');
-      }
 
       await fetchServices();
       await Swal.fire({

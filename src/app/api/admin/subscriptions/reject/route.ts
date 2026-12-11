@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { withAdminAuth } from '@/lib/proxy/route-proxy';
 import { ExtendedSession } from '@/lib/auth';
 import { SubscriptionManagementService } from '@/services/admin/SubscriptionManagementService';
+import { getErrorMessage } from '@/lib/utils';
 
 const requestSchema = z.object({
     transactionId: z.string().uuid(),
@@ -32,7 +33,7 @@ export const POST = withAdminAuth(async (request: Request, session: ExtendedSess
             success: true,
             message: 'Payment rejected',
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('Error rejecting payment:', error);
 
         if (error instanceof z.ZodError) {
@@ -42,14 +43,14 @@ export const POST = withAdminAuth(async (request: Request, session: ExtendedSess
             );
         }
 
-        if (error.message === 'Transaction not found') {
+        if (getErrorMessage(error, '') === 'Transaction not found') {
             return NextResponse.json(
                 { error: 'Transaction not found' },
                 { status: 404 }
             );
         }
 
-        if (error.message === 'Transaction is not pending') {
+        if (getErrorMessage(error, '') === 'Transaction is not pending') {
             return NextResponse.json(
                 { error: 'Transaction is not pending' },
                 { status: 400 }

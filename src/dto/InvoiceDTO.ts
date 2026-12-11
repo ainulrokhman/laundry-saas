@@ -40,10 +40,10 @@ function roundIdr(value: number): number {
 export class InvoiceDTO {
   static toResponse(order: OrderInvoicePayload) {
     // Backward/forward compatible: field DP akan ada setelah schema + generate.
-    const dpAmount = roundIdr(Number((order as any).dpAmount ?? 0));
-    const dpPaidAt = ((order as any).dpPaidAt as Date | null | undefined) ?? null;
-    const dpNote = ((order as any).dpNote as string | null | undefined) ?? null;
-    const cashReceived = roundIdr(Number((order as any).cashReceived ?? 0));
+    const dpAmount = roundIdr(Number(order.dpAmount ?? 0));
+    const dpPaidAt = order.dpPaidAt ?? null;
+    const dpNote = order.dpNote ?? null;
+    const cashReceived = roundIdr(Number(order.cashReceived ?? 0));
 
     const remainingAmount = Math.max(0, roundIdr(order.totalAmount - dpAmount));
 

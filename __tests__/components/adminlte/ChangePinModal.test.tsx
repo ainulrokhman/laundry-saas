@@ -30,7 +30,7 @@ describe('ChangePinModal', () => {
 
   it('renders modal when isOpen is true', () => {
     render(<ChangePinModal isOpen={true} onClose={onClose} />);
-    expect(screen.getByText(/ubah pin|ganti pin|change pin/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /ubah pin/i })).toBeInTheDocument();
   });
 
   it('shows PIN inputs when open', () => {

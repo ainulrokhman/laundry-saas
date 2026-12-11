@@ -12,6 +12,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { formatDateTime, generateSlug } from '@/lib/utils';
+import { ApiError, apiDelete, apiFetch, apiPut } from '@/lib/api-client';
 import Swal from 'sweetalert2';
 // Import SweetAlert2 CSS
 import 'sweetalert2/dist/sweetalert2.min.css';
@@ -63,7 +64,7 @@ export default function OutletsPage() {
     }
 
     if (status === 'authenticated' && session) {
-      const user = session.user as any;
+      const user = session.user;
       if (user?.role !== 'SUPERADMIN') {
         router.push('/dashboard');
         return;
@@ -140,12 +141,7 @@ export default function OutletsPage() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch('/api/admin/outlets');
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to fetch outlets');
-      }
+      const data = await apiFetch<{ data: Outlet[] }>('/api/admin/outlets');
 
       setOutlets(data.data);
     } catch (err) {
@@ -202,12 +198,8 @@ export default function OutletsPage() {
         ? `/api/admin/outlets?checkSlug=${encodeURIComponent(slug.trim())}&excludeId=${editingOutlet.id}`
         : `/api/admin/outlets?checkSlug=${encodeURIComponent(slug.trim())}`;
       
-      const response = await fetch(url);
-      if (response.ok) {
-        const data = await response.json();
-        return data.available === true; // Return true if slug is available
-      }
-      return false;
+      const data = await apiFetch<{ available?: boolean }>(url);
+      return data.available === true; // Return true if slug is available
     } catch (error) {
       console.error('Error checking slug availability:', error);
       return false;
@@ -284,23 +276,17 @@ export default function OutletsPage() {
         : '/api/admin/outlets';
       const method = editingOutlet ? 'PUT' : 'POST';
 
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
+      try {
+        await apiFetch(url, { method, body: formData });
+      } catch (err) {
         // Handle validation errors from backend
-        if (data.errors && Array.isArray(data.errors)) {
+        if (err instanceof ApiError && Array.isArray(err.errors)) {
           const fieldErrors: { name?: string; address?: string } = {};
-          data.errors.forEach((err: { field: string; message: string }) => {
-            if (err.field === 'name') {
-              fieldErrors.name = err.message;
-            } else if (err.field === 'address') {
-              fieldErrors.address = err.message;
+          err.errors.forEach((fieldError) => {
+            if (fieldError.field === 'name') {
+              fieldErrors.name = fieldError.message;
+            } else if (fieldError.field === 'address') {
+              fieldErrors.address = fieldError.message;
             }
           });
           
@@ -316,8 +302,8 @@ export default function OutletsPage() {
             return;
           }
         }
-        
-        throw new Error(data.error || data.message || 'Failed to save outlet');
+
+        throw err;
       }
 
       // Success - close modal and refresh list
@@ -373,15 +359,7 @@ export default function OutletsPage() {
     }
 
     try {
-      const response = await fetch(`/api/admin/outlets/${id}`, {
-        method: 'DELETE',
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to delete outlet');
-      }
+      await apiDelete(`/api/admin/outlets/${id}`);
 
       await fetchOutlets();
       
@@ -409,17 +387,7 @@ export default function OutletsPage() {
 
   const handleTogglePro = async (outlet: Outlet) => {
     try {
-      const response = await fetch(`/api/admin/outlets/${outlet.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPro: !outlet.isPro }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Failed to update outlet');
-      }
+      await apiPut(`/api/admin/outlets/${outlet.id}`, { isPro: !outlet.isPro });
 
       await fetchOutlets();
       
